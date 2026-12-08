@@ -303,6 +303,46 @@
     <div class="msg" id="csvMsg"></div>
   </div>
 
+  <h2 class="sec">Conductores y turnos</h2>
+  <p class="sec-note">Taxistas dados de alta en la base: su acceso a la app (usuario = placas sin guiones, contraseña = su apellido) y los recorridos que ve cada uno según los turnos que tenga asignados. Todo se guarda directo en la base.</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0">
+      <button class="btn" id="condRecargar">Recargar lista</button>
+    </div>
+    <div id="condList"><p class="empty">Cargando conductores…</p></div>
+    <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">
+      <div style="font-weight:700;font-size:1.05rem">Dar de alta un conductor</div>
+      <div class="btnrow" style="align-items:center">
+        <input type="text" id="ncNombre" placeholder="Nombre completo" aria-label="Nombre del conductor" />
+        <input type="text" id="ncPlacas" placeholder="Placas (ej. UDT635B)" aria-label="Placas del conductor" />
+        <input type="text" id="ncUnidad" placeholder="Unidad (ej. Taxi MG5 rojo)" aria-label="Unidad del conductor" />
+        <input type="text" id="ncClave" placeholder="Contraseña (su apellido)" aria-label="Contraseña del conductor" />
+      </div>
+      <div class="btnrow" id="ncTurnos" style="align-items:flex-end"></div>
+      <div class="btnrow">
+        <button class="btn primary" id="condAlta">Guardar conductor</button>
+      </div>
+    </div>
+    <div class="msg" id="condMsg"></div>
+  </div>
+
+  <h2 class="sec">Avisar asignaciones</h2>
+  <p class="sec-note">Elige un día y un turno: genera el aviso personal de cada usuario con parada en ese turno (su hora de entrada y de salida según su rol) con botón de WhatsApp listo para enviar.</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0;align-items:center">
+      <input type="date" id="asigFecha" aria-label="Día de las asignaciones" />
+      <select id="asigTurno" aria-label="Turno de las asignaciones">
+        <option value="06:00-14:00">06:00-14:00</option>
+        <option value="14:00-22:00">14:00-22:00</option>
+        <option value="22:00-06:00">22:00-06:00</option>
+      </select>
+      <button class="btn primary" id="asigGen">Generar avisos</button>
+      <button class="btn" id="asigCopiar">Copiar todos</button>
+    </div>
+    <div id="asigList"></div>
+    <div class="msg" id="asigMsg"></div>
+  </div>
+
   <h2 class="sec">Bitácoras de cierre</h2>
   <p class="sec-note">Cada recorrido que el taxista cierra en su app deja aquí su registro con los kilómetros reales.</p>
   <div class="panel">
@@ -1245,6 +1285,201 @@ $("pdfSemana").addEventListener("click", function(){
   var lunes = shiftISO(state.fecha, -dow), domingo = shiftISO(lunes, 6);
   var rango = []; for(var i=0;i<7;i++) rango.push(shiftISO(lunes,i));
   buildPDF(rango, "Programación semanal Tata (TCS) — del "+lunes+" al "+domingo);
+});
+
+/* ================= Conductores y turnos ================= */
+/* Huella de acceso: MISMA función que usa la app del taxista.
+   La entrada es PLACAS + "|" + CONTRASEÑA_EN_MAYÚSCULAS, semilla 49. */
+function gateHash(str, seed){
+  var h1 = 0xdeadbeef ^ (seed | 0), h2 = 0x41c6ce57 ^ (seed | 0);
+  for (var i = 0, ch; i < str.length; i++) {
+    ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16) + "-" + (h1 >>> 0).toString(16);
+}
+var COND_KEYS = [
+  ["E06","Entrada 06:00-14:00"],["S14","Salida 06:00-14:00"],
+  ["E14","Entrada 14:00-22:00"],["S22","Salida 14:00-22:00"],
+  ["E22","Entrada 22:00-06:00"],["S06","Salida 22:00-06:00"]
+];
+var condCache = [];
+function normPlacas(s){ return String(s||"").toUpperCase().replace(/[^A-Z0-9]/g,""); }
+function scopeOpts(v){
+  function o(val, lab){ return '<option value="'+val+'"'+(v===val?" selected":"")+'>'+lab+'</option>'; }
+  return o("","Sin asignar")+o("LV","Lun–Vie")+o("FS","Sáb–Dom")+o("TODO","Toda la semana");
+}
+function turnoSelectsHTML(prefix, turnos){
+  turnos = turnos || {};
+  var h = "";
+  COND_KEYS.forEach(function(k){
+    h += '<label style="display:flex;flex-direction:column;gap:4px;font-size:.85rem">'+esc(k[1])+
+      '<select id="'+prefix+'_'+k[0]+'">'+scopeOpts(turnos[k[0]]||"")+'</select></label>';
+  });
+  return h;
+}
+function leerTurnos(prefix){
+  var t = {};
+  COND_KEYS.forEach(function(k){
+    var el = $(prefix+"_"+k[0]);
+    if(el && el.value) t[k[0]] = el.value;
+  });
+  return t;
+}
+function guardarConductor(id, patch, que){
+  return supaFetch("conductores?id=eq."+id, { method:"PATCH", headers:{ "Prefer":"return=minimal" }, body: JSON.stringify(patch) })
+    .then(function(){
+      condCache.forEach(function(x){ if(String(x.id)===String(id)){ for(var k in patch) x[k]=patch[k]; } });
+      showMsg($("condMsg"), "Guardado ("+que+").", true);
+    })
+    .catch(function(e){ showMsg($("condMsg"), "No se pudo guardar ("+que+"): "+e.message, false); });
+}
+function renderConductores(){
+  var box = $("condList");
+  if(!condCache.length){
+    box.innerHTML = '<p class="empty">No hay conductores en la base todavía. Da de alta el primero con el formulario de abajo.</p>';
+    return;
+  }
+  var html = "";
+  condCache.forEach(function(c){
+    html += '<div class="roluser"><div class="rhead"><span class="rname">'+esc(c.nombre)+'</span>'+
+      '<span class="rtel">'+esc(c.placas)+(c.unidad ? " · "+esc(c.unidad) : "")+'</span></div>';
+    html += '<div class="btnrow" style="align-items:center">'+
+      '<label style="display:flex;gap:8px;align-items:center;min-height:36px"><input type="checkbox" id="cond_act_'+c.id+'"'+(c.activo?" checked":"")+' style="width:22px;height:22px" /> Activo</label>'+
+      '<input type="text" id="cond_pw_'+c.id+'" placeholder="Nueva contraseña (opcional)" aria-label="Nueva contraseña (opcional)" />'+
+      '<button class="btn small" data-cond-del="'+c.id+'">Eliminar</button></div>';
+    html += '<div class="btnrow" style="align-items:flex-end">'+turnoSelectsHTML("cond_"+c.id, c.turnos||{})+'</div>';
+    html += '</div>';
+  });
+  box.innerHTML = html;
+  condCache.forEach(function(c){
+    $("cond_act_"+c.id).addEventListener("change", function(){
+      guardarConductor(c.id, { activo: this.checked }, "activo");
+    });
+    COND_KEYS.forEach(function(k){
+      $("cond_"+c.id+"_"+k[0]).addEventListener("change", function(){
+        guardarConductor(c.id, { turnos: leerTurnos("cond_"+c.id) }, "turnos");
+      });
+    });
+    $("cond_pw_"+c.id).addEventListener("change", function(){
+      var v = this.value.trim(), self = this;
+      if(!v) return;
+      guardarConductor(c.id, { clave_hash: gateHash(normPlacas(c.placas)+"|"+v.toUpperCase(), 49) }, "contraseña")
+        .then(function(){ self.value = ""; });
+    });
+  });
+  box.querySelectorAll("[data-cond-del]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var id = this.getAttribute("data-cond-del");
+      var c = condCache.filter(function(x){ return String(x.id)===String(id); })[0];
+      if(!confirm("¿Eliminar a "+(c ? c.nombre : "este conductor")+" ("+(c ? c.placas : "")+")? Ya no podrá entrar a la app del taxista.")) return;
+      supaFetch("conductores?id=eq."+id, { method:"DELETE", headers:{ "Prefer":"return=minimal" } })
+        .then(function(){ showMsg($("condMsg"), "Conductor eliminado.", true); cargarConductores(); })
+        .catch(function(e){ showMsg($("condMsg"), "No se pudo eliminar: "+e.message, false); });
+    });
+  });
+}
+function cargarConductores(){
+  return supaFetch("conductores?select=*&order=nombre.asc").then(function(rows){
+    condCache = rows || [];
+    renderConductores();
+  }).catch(function(e){
+    $("condList").innerHTML = '<p class="empty">No se pudo leer la tabla de conductores: '+esc(e.message)+'</p>';
+  });
+}
+$("condRecargar").addEventListener("click", cargarConductores);
+$("ncTurnos").innerHTML = turnoSelectsHTML("nc", {});
+$("condAlta").addEventListener("click", function(){
+  var nombre = $("ncNombre").value.trim();
+  var placas = normPlacas($("ncPlacas").value);
+  var unidad = $("ncUnidad").value.trim();
+  var clave = $("ncClave").value.trim();
+  if(!nombre || !placas || !clave){
+    showMsg($("condMsg"), "Faltan datos: nombre, placas y contraseña son obligatorios.", false);
+    return;
+  }
+  var fila = { nombre: nombre, placas: placas, unidad: unidad, activo: true,
+    clave_hash: gateHash(placas+"|"+clave.toUpperCase(), 49), turnos: leerTurnos("nc") };
+  var btn = $("condAlta"); btn.disabled = true; btn.textContent = "Guardando…";
+  supaFetch("conductores", { method:"POST", headers:{ "Prefer":"return=minimal" }, body: JSON.stringify(fila) })
+    .then(function(){
+      btn.disabled = false; btn.textContent = "Guardar conductor";
+      $("ncNombre").value = ""; $("ncPlacas").value = ""; $("ncUnidad").value = ""; $("ncClave").value = "";
+      showMsg($("condMsg"), "Conductor dado de alta: "+nombre+" ("+placas+"). Ya puede entrar a la app del taxista con esas placas y su contraseña.", true);
+      cargarConductores();
+    })
+    .catch(function(e){
+      btn.disabled = false; btn.textContent = "Guardar conductor";
+      showMsg($("condMsg"), "No se pudo dar de alta: "+e.message+" (revisa que las placas no estén repetidas).", false);
+    });
+});
+cargarConductores();
+
+/* ================= Avisar asignaciones ================= */
+$("asigFecha").value = todayISO();
+var asigTextoTodos = "";
+function mensajeAsignacion(nombre, fecha, turno, ent, sal, plantaEnt, plantaSal){
+  var t = "Hola "+nombre+", tienes servicio asignado en el transporte Tata (TCS) a Planta Audi.\n"+
+    fechaLinda(fecha)+" · Turno "+turno+":\n";
+  if(ent) t += "• Entrada: te recogen a las "+ent.hora_programada+(plantaEnt ? " (llegada a planta "+plantaEnt.hora_programada+")" : "")+".\n";
+  if(sal) t += "• Salida: "+(plantaSal ? "salen de planta a las "+plantaSal.hora_programada+"; " : "")+"te dejan en tu parada a las "+sal.hora_programada+".\n";
+  t += "Por favor estate 10 min antes en tu parada. Gracias.";
+  return t;
+}
+$("asigGen").addEventListener("click", function(){
+  var fecha = $("asigFecha").value || todayISO();
+  var turno = $("asigTurno").value;
+  var btn = $("asigGen"); btn.disabled = true; btn.textContent = "Generando…";
+  fetchProgDia(fecha).then(function(rows){
+    btn.disabled = false; btn.textContent = "Generar avisos";
+    var box = $("asigList");
+    var del = rows.filter(function(r){ return r.turno===turno; });
+    if(!del.length){
+      box.innerHTML = ""; asigTextoTodos = "";
+      showMsg($("asigMsg"), "No hay programación del turno "+turno+" en "+fechaLinda(fecha)+".", false);
+      return;
+    }
+    var plantaEnt = del.filter(function(r){ return esPlanta(r.usuario) && r.tipo==="ENTRADA"; })[0] || null;
+    var plantaSal = del.filter(function(r){ return esPlanta(r.usuario) && r.tipo==="SALIDA"; })[0] || null;
+    var porU = {};
+    del.forEach(function(r){
+      if(esPlanta(r.usuario)) return;
+      porU[r.usuario] = porU[r.usuario] || {};
+      if(r.tipo==="ENTRADA") porU[r.usuario].ent = r; else if(r.tipo==="SALIDA") porU[r.usuario].sal = r;
+    });
+    var usuarios = Object.keys(porU);
+    var ordenRoster = ROSTER.map(function(r){ return r.nombre; });
+    usuarios.sort(function(a,b){
+      var ia = ordenRoster.indexOf(a), ib = ordenRoster.indexOf(b);
+      if(ia<0 && ib<0) return a<b ? -1 : 1;
+      if(ia<0) return 1; if(ib<0) return -1; return ia-ib;
+    });
+    var html = "", todos = [];
+    usuarios.forEach(function(u){
+      var p = porU[u];
+      var txt = mensajeAsignacion(u, fecha, turno, p.ent||null, p.sal||null, plantaEnt, plantaSal);
+      todos.push(txt);
+      var ros = rosterDe(u);
+      html += '<div class="roluser"><div class="rhead"><span class="rname">'+esc(u)+'</span>'+
+        '<span class="rtel">'+(ros && ros.tel ? "Tel. "+esc(ros.tel) : "Sin teléfono en el roster")+'</span></div>'+
+        '<div class="rline"><span style="white-space:pre-wrap">'+esc(txt)+'</span></div>';
+      if(ros && ros.tel)
+        html += '<div class="wabtns"><a class="btn small primary" href="https://wa.me/52'+ros.tel+'?text='+encodeURIComponent(txt)+'" target="_blank" rel="noopener">Avisar por WhatsApp</a></div>';
+      else
+        html += '<div class="rnone">Sin teléfono en el roster: no se puede generar el aviso por WhatsApp.</div>';
+      html += '</div>';
+    });
+    box.innerHTML = html;
+    asigTextoTodos = todos.join("\n\n");
+    showMsg($("asigMsg"), "Avisos generados para "+usuarios.length+" usuario(s) del turno "+turno+" del "+fechaLinda(fecha)+".", true);
+  });
+});
+$("asigCopiar").addEventListener("click", function(){
+  if(!asigTextoTodos){ showMsg($("asigMsg"), "Primero genera los avisos.", false); return; }
+  copiarTexto(asigTextoTodos, $("asigMsg"), "Todos los avisos copiados.");
 });
 </script>
 </body>
