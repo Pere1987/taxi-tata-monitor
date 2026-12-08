@@ -11,6 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet" />
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
@@ -152,6 +153,17 @@
   table.bit td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
   table.bit tr:last-child td{border-bottom:none}
   .bit-scroll{overflow-x:auto}
+  /* ---------- Rol por usuario / avisos ---------- */
+  input[type="file"]{font:inherit;color:var(--ink);max-width:100%}
+  .roluser{border-top:1px solid var(--line);padding:12px 0}
+  .roluser:first-child{border-top:none;padding-top:2px}
+  .roluser .rhead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  .roluser .rname{font-weight:700;font-family:"Barlow Semi Condensed",sans-serif;font-size:1.08rem}
+  .roluser .rtel{font-size:.9rem;color:var(--ink2)}
+  .roluser .rline{font-size:.93rem;padding:3px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}
+  .roluser .rline .rmaps{font-size:.85rem;font-weight:600;white-space:nowrap}
+  .roluser .rnone{font-size:.9rem;color:var(--ink2)}
+  .wabtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
   footer{margin-top:36px;color:var(--ink2);font-size:.85rem;border-top:1px solid var(--line);padding-top:12px}
   .hidden{display:none !important}
 </style>
@@ -220,6 +232,56 @@
     <div class="msg" id="pdfMsg"></div>
   </div>
 
+  <h2 class="sec">Rol por usuario</h2>
+  <p class="sec-note">La semana completa de cada colaborador según la programación guardada en la base (semana del día seleccionado): entrada y salida por día y turno, con la liga de su parada y su teléfono. Desde aquí mismo le avisas su rol por WhatsApp.</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0">
+      <button class="btn primary" id="rolBtn">Ver rol de la semana</button>
+    </div>
+    <div class="msg" id="rolMsg"></div>
+    <div id="rolList"></div>
+  </div>
+
+  <h2 class="sec">Avisos del turno</h2>
+  <p class="sec-note">Genera el aviso de un turno de un día con los nombres y horas de los usuarios, listo para copiar o para mandarlo por WhatsApp a cada usuario.</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0;align-items:center">
+      <input type="date" id="avisoFecha" aria-label="Día del aviso" />
+      <select id="avisoTurno" aria-label="Turno del aviso">
+        <option value="06:00-14:00">06:00-14:00</option>
+        <option value="14:00-22:00">14:00-22:00</option>
+        <option value="22:00-06:00">22:00-06:00</option>
+      </select>
+      <button class="btn primary" id="avisoGen">Generar aviso</button>
+    </div>
+    <textarea id="avisoText" spellcheck="false" placeholder="Aquí sale el texto del aviso del turno…" style="margin-top:10px"></textarea>
+    <div class="btnrow">
+      <button class="btn" id="avisoCopiar">Copiar texto</button>
+    </div>
+    <div class="wabtns" id="avisoBtns"></div>
+    <div class="msg" id="avisoMsg"></div>
+  </div>
+
+  <h2 class="sec">Avisos generales</h2>
+  <p class="sec-note">Escribe un aviso para todos y cópialo, o ábrelo directo en WhatsApp para compartirlo.</p>
+  <div class="panel">
+    <textarea id="genText" spellcheck="false" placeholder="Escribe aquí el aviso general…"></textarea>
+    <div class="btnrow">
+      <button class="btn" id="genCopiar">Copiar</button>
+      <button class="btn primary" id="genWA">Abrir en WhatsApp</button>
+    </div>
+    <div class="msg" id="genMsg"></div>
+  </div>
+
+  <h2 class="sec">Concentrado de la semana</h2>
+  <p class="sec-note">Un solo Excel con toda la programación de la semana que está en la base: cada parada con su dirección, teléfono del usuario y liga de Maps. Es el mismo concentrado que alimenta la app del taxista.</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0">
+      <button class="btn primary" id="concBtn">Descargar concentrado (Excel)</button>
+    </div>
+    <div class="msg" id="concMsg"></div>
+  </div>
+
   <h2 class="sec">Cargar programación</h2>
   <p class="sec-note">Pega filas CSV con encabezado y pulsa cargar: quedan guardadas en la base central, y la app del taxista y este monitor leen de ahí mismo.</p>
   <div class="panel">
@@ -230,6 +292,12 @@
     <div class="btnrow">
       <button class="btn primary" id="csvBtn">Cargar a la base</button>
       <button class="btn" id="csvEjemplo">Ver ejemplo de una semana</button>
+    </div>
+    <p class="sample" style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px">¿La tienes en Excel? Súbela directo: la hoja debe traer las columnas <code>Fecha</code>, <code>Turno</code>, <code>Tipo</code>, <code>Orden</code>, <code>Usuario</code>, <code>Hora</code>, <code>Lat</code>, <code>Lng</code> (la misma plantilla que el CSV). Aplica la misma opción de borrar y recargar las fechas.</p>
+    <div class="btnrow" style="align-items:center">
+      <input type="file" id="xlsxFile" accept=".xlsx,.xls" aria-label="Archivo Excel de programación" />
+      <button class="btn primary" id="xlsxBtn">Cargar Excel a la base</button>
+      <button class="btn" id="xlsxPlantilla">Descargar plantilla Excel</button>
     </div>
     <p class="sample">Formato: <code>turno</code> como <code>06:00-14:00</code>, <code>14:00-22:00</code> o <code>22:00-06:00</code> · <code>tipo</code>: <code>ENTRADA</code> o <code>SALIDA</code> · <code>hora_programada</code> en 24 h (<code>04:30</code>). Si un nombre lleva coma, enciérralo entre comillas.</p>
     <div class="msg" id="csvMsg"></div>
@@ -748,6 +816,27 @@ function parseCSV(text){
   if(cur.length || row.length){ row.push(cur); rows.push(row); }
   return rows.filter(function(r){ return r.length>1 || (r[0] && r[0].trim()); });
 }
+function ejecutarCarga(datos, errores, msg, btn, btnLabel){
+  var fechas = []; datos.forEach(function(d){ if(fechas.indexOf(d.fecha)<0) fechas.push(d.fecha); });
+  if(btn){ btn.disabled = true; btn.textContent = "Cargando…"; }
+  var cadena = Promise.resolve();
+  if($("csvReplace").checked){
+    cadena = fechas.reduce(function(p, f){
+      return p.then(function(){ return supaFetch("programacion?fecha=eq."+f, {method:"DELETE", headers:{"Prefer":"return=minimal"}}); });
+    }, Promise.resolve());
+  }
+  cadena.then(function(){
+    return supaFetch("programacion", { method:"POST", headers:{"Prefer":"return=minimal"}, body: JSON.stringify(datos) });
+  }).then(function(){
+    if(btn){ btn.disabled = false; btn.textContent = btnLabel; }
+    showMsg(msg, "Listo: "+datos.length+" filas cargadas en la base para "+fechas.length+" día(s): "+fechas.join(", ")+
+      (errores.length ? ". Se saltaron "+errores.length+" fila(s) con error: "+errores.join(", ")+"." : "."), true);
+    if(fechas.indexOf(state.fecha)>=0) loadDay();
+  }).catch(function(e){
+    if(btn){ btn.disabled = false; btn.textContent = btnLabel; }
+    showMsg(msg, "La base no aceptó la carga: "+e.message+". Nada quedó guardado; revisa permisos de la tabla programacion e inténtalo de nuevo.", false);
+  });
+}
 function cargarCSV(){
   var msg = $("csvMsg");
   var raw = $("csvText").value.trim();
@@ -773,26 +862,329 @@ function cargarCSV(){
     datos.push(rec);
   }
   if(!datos.length){ showMsg(msg, "Ninguna fila válida. Revisa el formato"+(errores.length?" (errores en: "+errores.join(", ")+")":"")+".", false); return; }
-  var fechas = []; datos.forEach(function(d){ if(fechas.indexOf(d.fecha)<0) fechas.push(d.fecha); });
-  var btn = $("csvBtn"); btn.disabled = true; btn.textContent = "Cargando…";
-  var cadena = Promise.resolve();
-  if($("csvReplace").checked){
-    cadena = fechas.reduce(function(p, f){
-      return p.then(function(){ return supaFetch("programacion?fecha=eq."+f, {method:"DELETE", headers:{"Prefer":"return=minimal"}}); });
-    }, Promise.resolve());
-  }
-  cadena.then(function(){
-    return supaFetch("programacion", { method:"POST", headers:{"Prefer":"return=minimal"}, body: JSON.stringify(datos) });
-  }).then(function(){
-    btn.disabled = false; btn.textContent = "Cargar a la base";
-    showMsg(msg, "Listo: "+datos.length+" filas cargadas en la base para "+fechas.length+" día(s): "+fechas.join(", ")+
-      (errores.length ? ". Se saltaron "+errores.length+" fila(s) con error: "+errores.join(", ")+"." : "."), true);
-    if(fechas.indexOf(state.fecha)>=0) loadDay();
-  }).catch(function(e){
-    btn.disabled = false; btn.textContent = "Cargar a la base";
-    showMsg(msg, "La base no aceptó la carga: "+e.message+". Nada quedó guardado; revisa permisos de la tabla programacion e inténtalo de nuevo.", false);
+  ejecutarCarga(datos, errores, msg, $("csvBtn"), "Cargar a la base");
+}
+
+/* ================= Roster oficial TCS (teléfonos y domicilios) ================= */
+var ROSTER = [
+  { nombre:"Cynthia Contreras Ramírez", tel:"2229273537", dir:"Camino Al Batan 8710, San Ángel, 72595 Puebla", lat:18.9818294, lng:-98.1870579 },
+  { nombre:"Erick Fernando Zenteno González", tel:"2221434147", dir:"23 Sur 3112, Benito Juárez, Puebla", lat:19.040393, lng:-98.2217111 },
+  { nombre:"Ercik Garcia Diaz", tel:"2471355889", dir:"C. Cam. Nacional 103, 72682 San Francisco Ocotlán", lat:19.1226717, lng:-98.2700168 },
+  { nombre:"Eduardo Henandez Montiel", tel:"2821072155", dir:"Eligió López 3, Obrera, 75120 Rafael Lara Grajales", lat:19.2319019, lng:-97.7963001 },
+  { nombre:"José Eduardo Fernández Estrada", tel:"2213638010", dir:"Av. De las Americas 68, Fracc. Geo Villas del Sur, Puebla", lat:18.9629575, lng:-98.2562317 },
+  { nombre:"Alfredo Huerta Alejandro", tel:"2227736272", dir:"Privada Colorines 6, Emiliano Zapata, 72824 San Bernardino Tlaxcalancingo", lat:19.0324008, lng:-98.2597323 },
+  { nombre:"Brandow Rivera Santos", tel:"2227234906", dir:"63 D Oriente 1009, Loma Linda, Puebla", lat:19.0035191, lng:-98.2100276 },
+  { nombre:"Pedro Félix Tlelo Cuautle", tel:"2224614265", dir:"12 de Octubre 415, Analco, 72670 Santa María Coronango", lat:19.117518, lng:-98.2991643 },
+  { nombre:"Esmeralda Garcés Rosas", tel:"2331326845", dir:"C. 2 Pte. 39, Centro, 75000 Rafael Lara Grajales", lat:19.2277869, lng:-97.8076978 },
+  { nombre:"Ricardo Hirugami Castillo", tel:"5554957440", dir:"Privada Colorines 6, San Bernardino Tlaxcalancingo", lat:null, lng:null },
+  { nombre:"Isaac Santos", tel:"5529958199", dir:"Prosperidad 26, El Triunfo, 72490 Puebla", lat:18.966725, lng:-98.2420456 },
+  { nombre:"PLANTA AUDI", tel:"", dir:"Boulevard Q5 No. 1, San José Chiapa, 75012 Puebla", lat:19.220867, lng:-97.753045 }
+];
+function normName(s){
+  return String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
+}
+var ROSTER_NORM = {};
+ROSTER.forEach(function(r){ ROSTER_NORM[normName(r.nombre)] = r; });
+function rosterDe(usuario){ return ROSTER_NORM[normName(usuario)] || null; }
+function esPlanta(usuario){ return normName(usuario)==="planta audi"; }
+function diaCorto(iso){
+  var d = new Date(iso+"T12:00:00");
+  var n = DIAS[d.getDay()];
+  return n.charAt(0).toUpperCase()+n.slice(1)+" "+pad(d.getDate());
+}
+function semanaRango(){
+  var base = state.fecha || todayISO();
+  var d = new Date(base+"T12:00:00"); var dow = (d.getDay()+6)%7;
+  var desde = shiftISO(base, -dow);
+  return { desde: desde, hasta: shiftISO(desde, 6) };
+}
+function filasRespaldo(desde, hasta){
+  return FALLBACK_PROG.filter(function(x){ return x.fecha>=desde && x.fecha<=hasta; });
+}
+function fetchSemana(){
+  var r = semanaRango();
+  return fetchProgRango(r.desde, r.hasta).then(function(rows){
+    if(rows && rows.length) return { rows: rows, desde: r.desde, hasta: r.hasta };
+    return { rows: filasRespaldo(r.desde, r.hasta), desde: r.desde, hasta: r.hasta };
+  }).catch(function(){
+    return { rows: filasRespaldo(r.desde, r.hasta), desde: r.desde, hasta: r.hasta };
   });
 }
+function fetchProgDia(fecha){
+  return fetchProg(fecha).then(function(rows){
+    if(rows && rows.length) return rows;
+    return filasRespaldo(fecha, fecha);
+  }).catch(function(){ return filasRespaldo(fecha, fecha); });
+}
+function copiarTexto(text, msgEl, okText){
+  function hecho(){ showMsg(msgEl, okText||"Texto copiado.", true); }
+  function fallback(){
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand("copy"); }catch(e){}
+    document.body.removeChild(ta); hecho();
+  }
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(hecho).catch(fallback);
+  else fallback();
+}
+
+/* ================= Rol por usuario ================= */
+function agruparPorUsuario(rows){
+  var por = {};
+  rows.forEach(function(r){
+    if(!r.usuario) return;
+    por[r.usuario] = por[r.usuario]||{};
+    var pf = por[r.usuario][r.fecha] = por[r.usuario][r.fecha]||{};
+    var pt = pf[r.turno] = pf[r.turno]||{};
+    if(r.tipo==="ENTRADA") pt.ent = r; else if(r.tipo==="SALIDA") pt.sal = r;
+  });
+  return por;
+}
+function lineasDeUsuario(porU){
+  var out = [];
+  Object.keys(porU).sort().forEach(function(f){
+    TURNOS.forEach(function(t){
+      var pt = porU[f][t]; if(!pt) return;
+      out.push({ fecha: f, turno: t, ent: pt.ent||null, sal: pt.sal||null });
+    });
+  });
+  return out;
+}
+function textoLineaRol(l){
+  var partes = [];
+  if(l.ent) partes.push("entrada "+l.ent.hora_programada);
+  if(l.sal) partes.push("salida "+l.sal.hora_programada);
+  return diaCorto(l.fecha)+" · Turno "+l.turno+": "+partes.join(", ");
+}
+function mensajeRol(nombre, lineas){
+  return "Hola "+nombre+", este es tu rol de la semana en el transporte Tata (TCS) a Planta Audi:\n"+
+    lineas.map(textoLineaRol).join("\n")+
+    "\nPor favor estate 10 min antes en tu parada. Gracias.";
+}
+function renderRol(rows){
+  var por = agruparPorUsuario(rows);
+  var usuarios = Object.keys(por).filter(function(u){ return !esPlanta(u); });
+  var ordenRoster = ROSTER.map(function(r){ return r.nombre; });
+  usuarios.sort(function(a,b){
+    var ia = ordenRoster.indexOf(a), ib = ordenRoster.indexOf(b);
+    if(ia<0 && ib<0) return a<b ? -1 : 1;
+    if(ia<0) return 1; if(ib<0) return -1; return ia-ib;
+  });
+  if(!usuarios.length){ $("rolList").innerHTML = '<p class="empty">La base no trae usuarios con servicio en esta semana.</p>'; return; }
+  var html = "";
+  usuarios.forEach(function(u){
+    var ros = rosterDe(u);
+    var lineas = lineasDeUsuario(por[u]);
+    html += '<div class="roluser"><div class="rhead"><span class="rname">'+esc(u)+'</span>';
+    if(ros && ros.tel) html += '<span class="rtel">Tel. <a href="tel:+52'+ros.tel+'">'+ros.tel+'</a></span>';
+    html += '</div>';
+    lineas.forEach(function(l){
+      var row = l.ent || l.sal;
+      html += '<div class="rline"><span>'+esc(textoLineaRol(l))+'</span>';
+      if(row && row.lat!=null && row.lng!=null)
+        html += '<a class="rmaps" href="'+mapsLink(row.lat,row.lng)+'" target="_blank" rel="noopener">Abrir en Maps</a>';
+      html += '</div>';
+    });
+    if(ros && ros.tel){
+      html += '<div class="wabtns"><a class="btn small primary" href="https://wa.me/52'+ros.tel+'?text='+
+        encodeURIComponent(mensajeRol(u, lineas))+'" target="_blank" rel="noopener">Avisar su rol por WhatsApp</a></div>';
+    } else {
+      html += '<div class="rnone">Sin teléfono en el roster: no se puede generar el aviso por WhatsApp.</div>';
+    }
+    html += '</div>';
+  });
+  $("rolList").innerHTML = html;
+}
+$("rolBtn").addEventListener("click", function(){
+  var btn = $("rolBtn"); btn.disabled = true; btn.textContent = "Cargando…";
+  fetchSemana().then(function(r){
+    btn.disabled = false; btn.textContent = "Ver rol de la semana";
+    renderRol(r.rows);
+    showMsg($("rolMsg"), "Rol de la semana del "+r.desde+" al "+r.hasta+": "+r.rows.length+" paradas en la base.", true);
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = "Ver rol de la semana";
+    showMsg($("rolMsg"), "No se pudo leer la programación de la base: "+e.message, false);
+  });
+});
+
+/* ================= Avisos del turno ================= */
+$("avisoFecha").value = todayISO();
+$("fechaSel").addEventListener("change", function(){ $("avisoFecha").value = this.value || todayISO(); });
+$("avisoGen").addEventListener("click", function(){
+  var fecha = $("avisoFecha").value || state.fecha || todayISO();
+  var turno = $("avisoTurno").value;
+  var btn = $("avisoGen"); btn.disabled = true; btn.textContent = "Generando…";
+  fetchProgDia(fecha).then(function(rows){
+    btn.disabled = false; btn.textContent = "Generar aviso";
+    var del = rows.filter(function(r){ return r.turno===turno; });
+    if(!del.length){
+      $("avisoText").value = ""; $("avisoBtns").innerHTML = "";
+      showMsg($("avisoMsg"), "No hay programación del turno "+turno+" en "+fechaLinda(fecha)+".", false);
+      return;
+    }
+    var ent = del.filter(function(r){ return r.tipo==="ENTRADA"; });
+    var sal = del.filter(function(r){ return r.tipo==="SALIDA"; });
+    var plantaEnt = ent.filter(function(r){ return esPlanta(r.usuario); })[0];
+    var plantaSal = sal.filter(function(r){ return esPlanta(r.usuario); })[0];
+    var txt = "Aviso Tata (TCS) — "+fechaLinda(fecha)+" · Turno "+turno+"\n";
+    if(ent.length){
+      txt += "ENTRADA a Planta Audi"+(plantaEnt ? " (llega "+plantaEnt.hora_programada+")" : "")+":\n";
+      ent.forEach(function(r){ if(!esPlanta(r.usuario)) txt += "• "+r.usuario+" — "+r.hora_programada+"\n"; });
+    }
+    if(sal.length){
+      txt += "SALIDA de Planta Audi"+(plantaSal ? " a las "+plantaSal.hora_programada : "")+":\n";
+      sal.forEach(function(r){ if(!esPlanta(r.usuario)) txt += "• "+r.usuario+" — baja "+r.hora_programada+"\n"; });
+    }
+    txt += "Estén 10 min antes en su parada, por favor.";
+    $("avisoText").value = txt;
+    var vistos = {}, btns = "";
+    del.forEach(function(r){
+      if(esPlanta(r.usuario) || vistos[r.usuario]) return;
+      vistos[r.usuario] = 1;
+      var ros = rosterDe(r.usuario);
+      if(ros && ros.tel)
+        btns += '<a class="btn small" href="https://wa.me/52'+ros.tel+'?text='+encodeURIComponent(txt)+'" target="_blank" rel="noopener">WhatsApp · '+esc(r.usuario)+'</a>';
+    });
+    $("avisoBtns").innerHTML = btns;
+    showMsg($("avisoMsg"), "Aviso generado para el turno "+turno+" del "+fechaLinda(fecha)+".", true);
+  });
+});
+$("avisoCopiar").addEventListener("click", function(){
+  var t = $("avisoText").value.trim();
+  if(!t){ showMsg($("avisoMsg"), "Primero genera el aviso del turno.", false); return; }
+  copiarTexto(t, $("avisoMsg"), "Aviso del turno copiado.");
+});
+
+/* ================= Avisos generales ================= */
+$("genCopiar").addEventListener("click", function(){
+  var t = $("genText").value.trim();
+  if(!t){ showMsg($("genMsg"), "Escribe primero el aviso general.", false); return; }
+  copiarTexto(t, $("genMsg"), "Aviso general copiado.");
+});
+$("genWA").addEventListener("click", function(){
+  var t = $("genText").value.trim();
+  if(!t){ showMsg($("genMsg"), "Escribe primero el aviso general.", false); return; }
+  window.open("https://wa.me/?text="+encodeURIComponent(t), "_blank");
+});
+
+/* ================= Concentrado (Excel) ================= */
+$("concBtn").addEventListener("click", function(){
+  var msg = $("concMsg");
+  if(!window.XLSX){ showMsg(msg, "No se cargó la librería de Excel (SheetJS). Revisa tu conexión e inténtalo de nuevo.", false); return; }
+  var btn = $("concBtn"); btn.disabled = true; btn.textContent = "Generando…";
+  fetchSemana().then(function(r){
+    btn.disabled = false; btn.textContent = "Descargar concentrado (Excel)";
+    var aoa = [["Fecha","Día","Turno","Tipo","Orden","Usuario","Hora","Dirección","Teléfono","Liga Maps"]];
+    r.rows.forEach(function(x){
+      var ros = rosterDe(x.usuario);
+      aoa.push([x.fecha, diaCorto(x.fecha), x.turno, x.tipo, x.orden, x.usuario, x.hora_programada,
+        ros ? ros.dir : "", ros ? ros.tel : "",
+        (x.lat!=null && x.lng!=null) ? mapsLink(x.lat, x.lng) : ""]);
+    });
+    var ws = XLSX.utils.aoa_to_sheet(aoa);
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Concentrado");
+    XLSX.writeFile(wb, "concentrado-tata-tcs.xlsx");
+    showMsg(msg, "Concentrado descargado: "+r.rows.length+" paradas de la semana del "+r.desde+" al "+r.hasta+".", true);
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = "Descargar concentrado (Excel)";
+    showMsg(msg, "No se pudo generar el concentrado: "+e.message, false);
+  });
+});
+
+/* ================= Carga desde Excel ================= */
+function fechaDeExcel(v){
+  if(v==null || v==="") return "";
+  if(typeof v==="number"){
+    if(window.XLSX && XLSX.SSF && XLSX.SSF.parse_date_code){
+      var d = XLSX.SSF.parse_date_code(v);
+      if(d) return d.y+"-"+pad(d.m)+"-"+pad(d.d);
+    }
+    return "";
+  }
+  if(v instanceof Date) return v.getFullYear()+"-"+pad(v.getMonth()+1)+"-"+pad(v.getDate());
+  var s = String(v).trim(), m;
+  m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if(m) return m[1]+"-"+pad(parseInt(m[2],10))+"-"+pad(parseInt(m[3],10));
+  m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/); if(m) return m[3]+"-"+pad(parseInt(m[2],10))+"-"+pad(parseInt(m[1],10));
+  return s;
+}
+function horaDeExcel(v){
+  if(v==null || v==="") return "";
+  if(typeof v==="number"){
+    var mins = Math.round(v*24*60);
+    return pad(Math.floor(mins/60)%24)+":"+pad(mins%60);
+  }
+  var s = String(v).trim(), m = s.match(/^(\d{1,2}):(\d{2})/);
+  if(m) return pad(parseInt(m[1],10))+":"+m[2];
+  return s;
+}
+function cargarExcel(){
+  var msg = $("csvMsg");
+  if(!window.XLSX){ showMsg(msg, "No se cargó la librería de Excel (SheetJS). Revisa tu conexión e inténtalo de nuevo.", false); return; }
+  var input = $("xlsxFile");
+  var f = input.files && input.files[0];
+  if(!f){ showMsg(msg, "Elige primero el archivo Excel (.xlsx) de la programación.", false); return; }
+  var btn = $("xlsxBtn"); btn.disabled = true; btn.textContent = "Leyendo…";
+  function listo(){ btn.disabled = false; btn.textContent = "Cargar Excel a la base"; }
+  var reader = new FileReader();
+  reader.onerror = function(){ listo(); showMsg(msg, "No se pudo leer el archivo Excel.", false); };
+  reader.onload = function(){
+    try{
+      var wb = XLSX.read(new Uint8Array(reader.result), { type: "array" });
+      var ws = wb.Sheets[wb.SheetNames[0]];
+      var aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+      if(!aoa.length) throw new Error("la hoja está vacía");
+      var head = aoa[0].map(function(h){ return String(h).trim().toLowerCase(); });
+      function col(){ for(var i=0;i<arguments.length;i++){ var j = head.indexOf(arguments[i]); if(j>=0) return j; } return -1; }
+      var idx = { fecha: col("fecha"), turno: col("turno"), tipo: col("tipo"), orden: col("orden"),
+        usuario: col("usuario"), hora: col("hora","hora_programada"), lat: col("lat"), lng: col("lng") };
+      var faltan = Object.keys(idx).filter(function(k){ return idx[k]<0; });
+      if(faltan.length) throw new Error("faltan columnas en el encabezado: "+faltan.join(", "));
+      var datos = [], errores = [];
+      for(var i=1;i<aoa.length;i++){
+        var r = aoa[i];
+        var vacia = r.every(function(c){ return c==="" || c==null; });
+        if(vacia) continue;
+        function g(k){ var v = r[idx[k]]; return v==null ? "" : v; }
+        var rec = { fecha: fechaDeExcel(g("fecha")), turno: String(g("turno")).replace(/\s+/g,""),
+          tipo: String(g("tipo")).trim().toUpperCase(), orden: parseInt(g("orden"),10),
+          usuario: String(g("usuario")).trim(), hora_programada: horaDeExcel(g("hora")),
+          lat: parseFloat(g("lat")), lng: parseFloat(g("lng")) };
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(rec.fecha) || TURNOS.indexOf(rec.turno)<0 || ["ENTRADA","SALIDA"].indexOf(rec.tipo)<0 ||
+           isNaN(rec.orden) || !rec.usuario || !/^\d{1,2}:\d{2}$/.test(rec.hora_programada) || isNaN(rec.lat) || isNaN(rec.lng)){
+          errores.push("Fila "+(i+1)); continue;
+        }
+        datos.push(rec);
+      }
+      if(!datos.length){
+        listo();
+        showMsg(msg, "Ninguna fila válida en el Excel. Revisa el formato"+(errores.length?" (errores en: "+errores.join(", ")+")":"")+".", false);
+        return;
+      }
+      ejecutarCarga(datos, errores, msg, btn, "Cargar Excel a la base");
+    }catch(e){
+      listo();
+      showMsg(msg, "No se pudo procesar el Excel: "+e.message, false);
+    }
+  };
+  reader.readAsArrayBuffer(f);
+}
+$("xlsxBtn").addEventListener("click", cargarExcel);
+$("xlsxPlantilla").addEventListener("click", function(){
+  var msg = $("csvMsg");
+  if(!window.XLSX){ showMsg(msg, "No se cargó la librería de Excel (SheetJS). Revisa tu conexión e inténtalo de nuevo.", false); return; }
+  var aoa = [["Fecha","Turno","Tipo","Orden","Usuario","Hora","Lat","Lng"],
+    ["2026-12-14","06:00-14:00","ENTRADA",1,"Nombre del usuario","04:30",19.0000,-98.0000],
+    ["2026-12-14","06:00-14:00","ENTRADA",2,"PLANTA AUDI","05:45",19.220867,-97.753045],
+    ["2026-12-14","06:00-14:00","SALIDA",1,"PLANTA AUDI","14:15",19.220867,-97.753045],
+    ["2026-12-14","06:00-14:00","SALIDA",2,"Nombre del usuario","15:35",19.0000,-98.0000]];
+  var ws = XLSX.utils.aoa_to_sheet(aoa);
+  var wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Programación");
+  XLSX.writeFile(wb, "plantilla-programacion-tata.xlsx");
+  showMsg(msg, "Plantilla descargada: plantilla-programacion-tata.xlsx. Llénala y súbela con «Cargar Excel a la base».", true);
+});
 
 /* ================= Tiempo real ================= */
 function subscribeRealtime(){
