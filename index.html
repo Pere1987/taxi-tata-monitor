@@ -1,0 +1,859 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>Taxi Tata TCS — Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet" />
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root{
+    color-scheme: light dark;
+    --bg:#f4f2ec; --surface:#fffdf8; --surface2:#ece8dd; --ink:#1c2430; --ink2:#4c5866;
+    --line:#d8d2c2; --accent:#b97e10; --accent-ink:#7a5200; --accent-soft:#f7e8c3;
+    --ok:#1e7a3c; --ok-soft:#dff2e2; --warn:#a33c00; --warn-soft:#fbe3d3;
+    --danger:#b3261e; --danger-soft:#f9dcd9; --chip:#e8e2d2;
+    --shadow:0 1px 3px rgba(28,36,48,.10),0 4px 14px rgba(28,36,48,.06);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#14181f; --surface:#1d232e; --surface2:#262e3b; --ink:#eef1f5; --ink2:#a9b4c2;
+      --line:#39434f; --accent:#e8a91c; --accent-ink:#f5c95c;
+      --accent-soft:#3d3417; --ok:#5cc97e; --ok-soft:#173d24; --warn:#f08c4a; --warn-soft:#452612;
+      --danger:#f08079; --danger-soft:#47201d; --chip:#2b333f;
+      --shadow:0 1px 3px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Barlow",system-ui,sans-serif;font-size:16px;line-height:1.45}
+  button,[role="button"],select,summary,input:not([type="checkbox"]),textarea{min-height:2.25rem}
+  button{font:inherit;cursor:pointer}
+  a{color:var(--accent-ink)}
+  @media (prefers-color-scheme: dark){ a{color:var(--accent)} }
+  .wrap{max-width:1060px;margin:0 auto;padding:0 14px 56px}
+
+  /* ---------- PIN gate ---------- */
+  #gate{position:fixed;inset:0;background:var(--bg);z-index:60;display:flex;align-items:center;justify-content:center;padding:20px}
+  #gate .box{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:28px 24px;max-width:340px;width:100%;text-align:center}
+  #gate h1{font-family:"Barlow Condensed",sans-serif;font-size:1.7rem;letter-spacing:.02em;margin:0 0 4px;text-transform:uppercase}
+  #gate p{color:var(--ink2);margin:0 0 18px;font-size:.95rem}
+  #pinInput{width:100%;font-size:1.5rem;text-align:center;letter-spacing:.5em;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+  #gate .err{color:var(--danger);min-height:1.4em;font-size:.9rem;margin-top:8px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:9px 16px;font-weight:600;font-size:.95rem;text-decoration:none}
+  .btn:active{transform:translateY(1px)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#191204}
+  .btn.block{width:100%;margin-top:12px}
+  .btn.small{padding:6px 12px;font-size:.88rem;min-height:2.25rem}
+
+  /* ---------- Top status bar ---------- */
+  .statusbar{position:sticky;top:0;z-index:40;background:var(--bg);padding:12px 0 10px;border-bottom:2px solid var(--ink)}
+  .statusbar .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+  .live-dot{display:inline-flex;align-items:center;gap:8px;font-family:"Barlow Semi Condensed",sans-serif;font-weight:600;text-transform:uppercase;letter-spacing:.06em;font-size:.85rem}
+  .dot{width:11px;height:11px;border-radius:50%;background:var(--ink2);flex:none}
+  .dot.on{background:var(--ok);box-shadow:0 0 0 4px var(--ok-soft)}
+  .dot.err{background:var(--danger);box-shadow:0 0 0 4px var(--danger-soft)}
+  .status-note{font-size:.85rem;color:var(--ink2)}
+  .datepick{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .datepick label{font-family:"Barlow Semi Condensed",sans-serif;font-weight:600;text-transform:uppercase;letter-spacing:.05em;font-size:.85rem}
+  input[type="date"],select,textarea,input[type="text"]{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+  .daynav{display:flex;gap:6px}
+  .daynav button{width:2.5rem;padding:0;font-size:1.1rem}
+
+  /* ---------- SOS ---------- */
+  #sosBanner{display:none;margin-top:14px;background:var(--danger-soft);border:1.5px solid var(--danger);color:var(--ink);border-radius:12px;padding:12px 14px;font-weight:600}
+  #sosBanner.show{display:block}
+  #sosBanner .t{color:var(--danger);font-family:"Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.05em;font-size:1.05rem}
+
+  /* ---------- Position card ---------- */
+  .poscard{margin-top:16px;background:var(--ink);color:#f2ead2;border-radius:14px;padding:16px 18px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+  @media (prefers-color-scheme: dark){ .poscard{background:#0c0f14;border:1px solid var(--line)} }
+  .poscard .lab{font-family:"Barlow Semi Condensed",sans-serif;text-transform:uppercase;letter-spacing:.07em;font-size:.8rem;color:#cbbd8f}
+  .poscard .big{font-family:"Barlow Condensed",sans-serif;font-size:1.55rem;font-weight:600;line-height:1.1}
+  .poscard .sub{font-size:.9rem;color:#d8d2c2}
+  .poscard .btn{background:var(--accent);border-color:var(--accent);color:#191204;white-space:nowrap}
+  .poscard .none{font-size:1rem;color:#d8d2c2}
+
+  /* ---------- Mapa en vivo ---------- */
+  #liveMap{height:430px;border-radius:14px;border:1px solid var(--line);box-shadow:var(--shadow);z-index:0;background:var(--surface2)}
+  @media(max-width:640px){ #liveMap{height:330px} }
+  #liveMap .map-fallback{padding:22px 18px;color:var(--ink2);font-size:.95rem}
+  #liveMap iframe{width:100%;height:100%;border:0;display:block;border-radius:14px}
+  .leaflet-container{font-family:"Barlow",system-ui,sans-serif}
+  .unit-wrap,.planta-wrap{background:transparent;border:none}
+  .unit-marker{position:relative;width:66px;height:54px}
+  .unit-pin{position:absolute;left:0;bottom:0;width:46px;height:46px;border-radius:50%;background:#1c2430;border:3px solid var(--ring);box-shadow:0 0 0 6px var(--halo),0 3px 10px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}
+  .unit-label{position:absolute;top:0;right:0;background:#fef08a;border:1px solid #a16207;color:#1c2430;font-family:"Barlow Semi Condensed",sans-serif;font-weight:700;font-size:.78rem;letter-spacing:.03em;padding:1px 6px;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.25);white-space:nowrap}
+  .planta-pin{background:#1c2430;color:#f5c95c;font-family:"Barlow Semi Condensed",sans-serif;font-weight:700;font-size:.72rem;letter-spacing:.08em;text-align:center;padding:3px 0;border-radius:4px;border:1.5px solid #f5c95c;box-shadow:0 1px 5px rgba(0,0,0,.3)}
+  .pop{font-size:.92rem;line-height:1.5;min-width:190px}
+  .pop .pop-t{font-family:"Barlow Condensed",sans-serif;font-size:1.1rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;margin-bottom:2px}
+  .mapstatus{margin-top:12px;display:grid;grid-template-columns:1fr;gap:8px}
+  @media(min-width:760px){ .mapstatus{grid-template-columns:1fr 1fr} }
+  .unitrow{display:flex;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 14px;box-shadow:var(--shadow)}
+  .unitrow .swatch{flex:none;width:16px;height:16px;border-radius:50%;background:#1c2430}
+  .unitrow .who{flex:1;min-width:0}
+  .unitrow .who .t{font-weight:700;font-family:"Barlow Semi Condensed",sans-serif}
+  .unitrow .who .s{font-size:.88rem;color:var(--ink2)}
+  .unitrow a{font-size:.88rem;font-weight:600;white-space:nowrap}
+
+  /* ---------- Recorrido cards ---------- */
+  h2.sec{font-family:"Barlow Condensed",sans-serif;font-size:1.45rem;text-transform:uppercase;letter-spacing:.03em;margin:30px 0 4px;border-bottom:3px solid var(--accent);padding-bottom:4px}
+  .sec-note{color:var(--ink2);font-size:.92rem;margin:4px 0 14px}
+  .grid{display:grid;grid-template-columns:1fr;gap:14px}
+  @media(min-width:760px){ .grid{grid-template-columns:1fr 1fr} }
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);overflow:hidden}
+  .card header{padding:12px 16px 10px;background:var(--surface2);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .card header .tt{font-family:"Barlow Condensed",sans-serif;font-size:1.25rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em}
+  .card header .tt .tipo{color:var(--accent-ink)}
+  @media (prefers-color-scheme: dark){ .card header .tt .tipo{color:var(--accent)} }
+  .meta{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{background:var(--chip);border-radius:999px;padding:3px 10px;font-size:.82rem;font-weight:600;font-family:"Barlow Semi Condensed",sans-serif}
+  .chip.ok{background:var(--ok-soft);color:var(--ok)}
+  .chip.warn{background:var(--warn-soft);color:var(--warn)}
+  .stop{display:flex;gap:12px;padding:11px 16px;border-bottom:1px solid var(--line);align-items:flex-start}
+  .stop:last-child{border-bottom:none}
+  .stop .n{flex:none;width:26px;height:26px;border-radius:50%;background:var(--chip);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.85rem;margin-top:1px}
+  .stop.done .n{background:var(--ok);color:#fff}
+  .stop .who{flex:1;min-width:0}
+  .stop .who .name{font-weight:600}
+  .stop.planta .who .name{font-family:"Barlow Semi Condensed",sans-serif;text-transform:uppercase;letter-spacing:.04em}
+  .stop .times{font-size:.88rem;color:var(--ink2);display:flex;gap:12px;flex-wrap:wrap}
+  .stop .times b{color:var(--ink)}
+  .real-ok{color:var(--ok);font-weight:700}
+  .real-late{color:var(--warn);font-weight:700}
+  .stop .maps{flex:none;font-size:.85rem;font-weight:600;white-space:nowrap;padding:6px 4px}
+  .empty{padding:18px 16px;color:var(--ink2);font-size:.95rem}
+
+  /* ---------- Forms / sections ---------- */
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:16px}
+  .panel + .panel{margin-top:14px}
+  textarea{width:100%;min-height:150px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82rem;line-height:1.5}
+  .check{display:flex;gap:10px;align-items:flex-start;padding:10px 0;font-size:.95rem}
+  .check input{width:22px;height:22px;margin-top:1px;flex:none}
+  .check label{min-height:36px;display:flex;align-items:center}
+  .msg{margin-top:10px;font-size:.93rem;border-radius:10px;padding:10px 12px;display:none}
+  .msg.show{display:block}
+  .msg.ok{background:var(--ok-soft);color:var(--ink)}
+  .msg.err{background:var(--danger-soft);color:var(--ink)}
+  .btnrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+  .sample{font-size:.85rem;color:var(--ink2);margin-top:8px}
+  .sample code{background:var(--surface2);padding:1px 5px;border-radius:5px;font-size:.8rem}
+
+  table.bit{width:100%;border-collapse:collapse;font-size:.95rem;min-width:480px}
+  table.bit td[colspan]{white-space:normal}
+  table.bit th{font-family:"Barlow Semi Condensed",sans-serif;text-transform:uppercase;letter-spacing:.05em;font-size:.8rem;text-align:left;color:var(--ink2);padding:8px 10px;border-bottom:2px solid var(--line)}
+  table.bit td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.bit tr:last-child td{border-bottom:none}
+  .bit-scroll{overflow-x:auto}
+  footer{margin-top:36px;color:var(--ink2);font-size:.85rem;border-top:1px solid var(--line);padding-top:12px}
+  .hidden{display:none !important}
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <div class="box">
+    <h1>Monitor del coordinador</h1>
+    <p>Taxi Tata (TCS) · Planta Audi<br>Escribe tu PIN para entrar.</p>
+    <form id="pinForm">
+      <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="••••" aria-label="PIN de acceso" />
+      <div class="err" id="pinErr"></div>
+      <button class="btn primary block" type="submit">Entrar</button>
+    </form>
+  </div>
+</div>
+
+<div class="wrap hidden" id="app">
+  <div class="statusbar">
+    <div class="row">
+      <span class="live-dot"><span class="dot" id="connDot"></span><span id="connText">Conectando con la base…</span></span>
+      <span class="status-note" id="lastSync">Sin sincronizar todavía</span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <div class="datepick">
+        <label for="fechaSel">Día</label>
+        <div class="daynav">
+          <button class="btn" id="prevDay" aria-label="Día anterior">‹</button>
+          <button class="btn" id="nextDay" aria-label="Día siguiente">›</button>
+        </div>
+        <input type="date" id="fechaSel" />
+        <button class="btn small" id="hoyBtn">Hoy</button>
+      </div>
+      <button class="btn small" id="refreshBtn">↻ Actualizar ahora</button>
+    </div>
+  </div>
+
+  <div id="sosBanner" role="alert"></div>
+
+  <div class="poscard" id="posCard">
+    <div>
+      <div class="lab">Última posición de la unidad · <span id="posFechaLab">hoy</span></div>
+      <div class="big" id="posBig">Buscando reportes del taxista…</div>
+      <div class="sub" id="posSub">Cuando Carlos reporte desde su app, aquí verás dónde va y hace cuánto se actualizó.</div>
+    </div>
+    <a class="btn hidden" id="posMaps" href="#" target="_blank" rel="noopener">Ver en Maps</a>
+  </div>
+
+  <h2 class="sec">Mapa en vivo</h2>
+  <p class="sec-note">Las unidades sobre el mapa, como en el rastreo de ruta: pin con las placas de cada unidad en su última posición GPS reportada. Toca un pin para ver el detalle y abrirlo en Google Maps. El mapa se mueve solo cuando entra un reporte nuevo.</p>
+  <div id="liveMap" role="img" aria-label="Mapa con la posición actual del taxi y la Sprinter"></div>
+  <div class="mapstatus" id="mapStatus"></div>
+
+  <h2 class="sec">Tablero en vivo</h2>
+  <p class="sec-note" id="boardNote">Paradas programadas del día contra la hora real en que cada usuario subió o bajó, según lo que reporta la app del taxista.</p>
+  <div class="grid" id="board"></div>
+
+  <h2 class="sec">Descargar PDF</h2>
+  <p class="sec-note">El PDF sale de la programación guardada en la base: por día y turno, tablas de ENTRADA y SALIDA con usuario, horario y liga «Abrir en Maps» de cada parada.</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0">
+      <button class="btn primary" id="pdfSemana">PDF semanal completo</button>
+      <button class="btn" id="pdfDia">PDF del día seleccionado</button>
+    </div>
+    <div class="msg" id="pdfMsg"></div>
+  </div>
+
+  <h2 class="sec">Cargar programación</h2>
+  <p class="sec-note">Pega filas CSV con encabezado y pulsa cargar: quedan guardadas en la base central, y la app del taxista y este monitor leen de ahí mismo.</p>
+  <div class="panel">
+    <textarea id="csvText" spellcheck="false" placeholder="fecha,turno,tipo,orden,usuario,hora_programada,lat,lng&#10;2026-12-14,06:00-14:00,ENTRADA,1,Nombre del usuario,04:30,19.0000,-98.0000"></textarea>
+    <div class="check">
+      <label><input type="checkbox" id="csvReplace" checked /> Borrar primero las filas que ya existan de esas fechas y volverlas a cargar</label>
+    </div>
+    <div class="btnrow">
+      <button class="btn primary" id="csvBtn">Cargar a la base</button>
+      <button class="btn" id="csvEjemplo">Ver ejemplo de una semana</button>
+    </div>
+    <p class="sample">Formato: <code>turno</code> como <code>06:00-14:00</code>, <code>14:00-22:00</code> o <code>22:00-06:00</code> · <code>tipo</code>: <code>ENTRADA</code> o <code>SALIDA</code> · <code>hora_programada</code> en 24 h (<code>04:30</code>). Si un nombre lleva coma, enciérralo entre comillas.</p>
+    <div class="msg" id="csvMsg"></div>
+  </div>
+
+  <h2 class="sec">Bitácoras de cierre</h2>
+  <p class="sec-note">Cada recorrido que el taxista cierra en su app deja aquí su registro con los kilómetros reales.</p>
+  <div class="panel">
+    <div class="bit-scroll">
+      <table class="bit">
+        <thead><tr><th>Fecha</th><th>Turno</th><th>Recorrido</th><th>Km totales</th><th>Hora de cierre</th></tr></thead>
+        <tbody id="bitBody"><tr><td colspan="5">Cargando bitácoras…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <footer>
+    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos.
+  </footer>
+</div>
+
+<script>
+"use strict";
+/* ================= Configuración ================= */
+var SUPA_URL = "https://chbvnilcncarxzultyxr.supabase.co";
+var SUPA_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNoYnZuaWxjbmNhcnh6dWx0eXhyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NTI3MjQsImV4cCI6MjExMjIyODcyNH0.gaWlERFyJW5VDmix8mv0Fz5mX0RgtdNy1glIjpDlkKM";
+var PIN_OK = "4913";
+var TZ = "America/Mexico_City";
+var TURNOS = ["06:00-14:00","14:00-22:00","22:00-06:00"];
+var UNIDADES = [
+  { id:"taxi", placas:"UDT635B", conductor:"Carlos Ferman", tipo:"Taxi", color:"#0284c7", halo:"rgba(2,132,199,.35)" },
+  { id:"sprinter", placas:"81RC2V", conductor:"Vicente", tipo:"Sprinter", color:"#16a34a", halo:"rgba(22,163,74,.35)" }
+];
+var PLANTA = { lat: 19.220867, lng: -97.753045 };
+var FALLBACK_PROG = [{"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Ercik Garcia Diaz", "hora_programada": "04:28", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Erick Fernando Zenteno González", "hora_programada": "04:49", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Erick Fernando Zenteno González", "hora_programada": "15:10", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Ercik Garcia Diaz", "hora_programada": "15:31", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "12:24", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Brandow Rivera Santos", "hora_programada": "12:44", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Brandow Rivera Santos", "hora_programada": "23:15", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "23:35", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "20:00", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "07:59", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Isaac Santos", "hora_programada": "04:24", "lat": 18.966725, "lng": -98.2420456}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Ercik Garcia Diaz", "hora_programada": "04:51", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Ercik Garcia Diaz", "hora_programada": "15:08", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Isaac Santos", "hora_programada": "15:35", "lat": 18.966725, "lng": -98.2420456}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "12:37", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Erick Fernando Zenteno González", "hora_programada": "12:49", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Erick Fernando Zenteno González", "hora_programada": "23:10", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "23:22", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "20:00", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "07:59", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "04:26", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Ercik Garcia Diaz", "hora_programada": "04:51", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Ercik Garcia Diaz", "hora_programada": "15:08", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "15:33", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Brandow Rivera Santos", "hora_programada": "12:33", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "13:32", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "22:28", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Brandow Rivera Santos", "hora_programada": "23:30", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "20:09", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "07:50", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "04:48", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "05:36", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "14:23", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "15:11", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Erick Fernando Zenteno González", "hora_programada": "12:31", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "13:32", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "22:28", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Erick Fernando Zenteno González", "hora_programada": "23:37", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "20:24", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Brandow Rivera Santos", "hora_programada": "20:44", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "Brandow Rivera Santos", "hora_programada": "07:15", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "07:35", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "04:48", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "05:36", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "14:23", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "15:11", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Erick Fernando Zenteno González", "hora_programada": "12:31", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "13:32", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "22:28", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Erick Fernando Zenteno González", "hora_programada": "23:37", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "20:00", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "07:59", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "04:48", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "05:36", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "14:23", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "15:11", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Erick Fernando Zenteno González", "hora_programada": "12:31", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "13:32", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "22:28", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Erick Fernando Zenteno González", "hora_programada": "23:37", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "20:00", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "07:59", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "04:31", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "04:45", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "15:14", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "15:28", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Erick Fernando Zenteno González", "hora_programada": "12:31", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "13:32", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "22:28", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Erick Fernando Zenteno González", "hora_programada": "23:37", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "20:00", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "07:59", "lat": 19.117518, "lng": -98.2991643}];
+var DIAS = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
+var MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+
+/* ================= Estado ================= */
+var state = { fecha: null, prog: [], eventos: [], progSource: "base", connOk: false, lastSync: null, posiciones: null, map: null, markers: {}, mapFitted: false };
+
+/* ================= Utilidades ================= */
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+function pad(n){ return (n<10?"0":"")+n; }
+function todayISO(){
+  var parts = new Intl.DateTimeFormat("en-CA",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  return parts; /* en-CA da YYYY-MM-DD */
+}
+function shiftISO(iso, days){
+  var d = new Date(iso+"T12:00:00"); d.setDate(d.getDate()+days);
+  return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+}
+function fechaLinda(iso){
+  var d = new Date(iso+"T12:00:00");
+  return DIAS[d.getDay()]+" "+d.getDate()+" de "+MESES[d.getMonth()]+" de "+d.getFullYear();
+}
+function horaDe(isoTs){
+  if(!isoTs) return "—";
+  try{ return new Intl.DateTimeFormat("es-MX",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(isoTs)); }
+  catch(e){ var d=new Date(isoTs); return pad(d.getHours())+":"+pad(d.getMinutes()); }
+}
+function haceTexto(isoTs){
+  if(!isoTs) return "";
+  var min = Math.max(0, Math.round((Date.now()-new Date(isoTs).getTime())/60000));
+  if(min<1) return "hace menos de 1 min";
+  if(min<60) return "hace "+min+" min";
+  var h = Math.floor(min/60), r = min%60;
+  if(h<24) return "hace "+h+" h"+(r?" "+r+" min":"");
+  return "hace "+Math.floor(h/24)+" día(s)";
+}
+function mapsLink(lat,lng){ return "https://www.google.com/maps/search/?api=1&query="+lat+","+lng; }
+function minsDe(hhmm){ if(!hhmm) return null; var p=String(hhmm).split(":"); return parseInt(p[0],10)*60+parseInt(p[1]||"0",10); }
+function showMsg(el, text, ok){ el.textContent = text; el.className = "msg show "+(ok?"ok":"err"); }
+
+/* ================= Supabase REST ================= */
+function supaFetch(path, opts){
+  opts = opts || {};
+  var headers = { "apikey": SUPA_KEY, "Authorization": "Bearer "+SUPA_KEY, "Content-Type": "application/json" };
+  if(opts.headers) for(var k in opts.headers) headers[k]=opts.headers[k];
+  return fetch(SUPA_URL+"/rest/v1/"+path, { method: opts.method||"GET", headers: headers, body: opts.body||undefined })
+    .then(function(res){
+      if(!res.ok){
+        return res.text().then(function(t){
+          var msg = t; try{ var j=JSON.parse(t); msg = j.message||t; }catch(e){}
+          var err = new Error(msg); err.status = res.status; throw err;
+        });
+      }
+      if(res.status===204) return null;
+      var ct = res.headers.get("content-type")||"";
+      return ct.indexOf("json")>=0 ? res.json() : res.text();
+    });
+}
+function fetchProg(fecha){
+  return supaFetch("programacion?select=*&fecha=eq."+fecha+"&order=turno.asc,tipo.asc,orden.asc");
+}
+function fetchProgRango(desde, hasta){
+  return supaFetch("programacion?select=*&fecha=gte."+desde+"&fecha=lte."+hasta+"&order=fecha.asc,turno.asc,tipo.asc,orden.asc");
+}
+function fetchEventos(fecha){
+  return supaFetch("eventos?select=*&fecha=eq."+fecha+"&order=created_at.asc");
+}
+function fetchCierres(){
+  return supaFetch("eventos?select=*&tipo_evento=eq.CIERRE&order=created_at.desc&limit=60");
+}
+
+/* ================= Carga y render ================= */
+function setConn(ok, nota){
+  state.connOk = ok;
+  $("connDot").className = "dot "+(ok?"on":"err");
+  $("connText").textContent = ok ? "En vivo · conectado a la base" : "Sin conexión con la base";
+  if(nota) $("connText").textContent += " — "+nota;
+}
+function markSync(){
+  state.lastSync = new Date();
+  $("lastSync").textContent = "Última actualización: "+horaDe(state.lastSync.toISOString())+" h";
+}
+
+function loadDay(){
+  var fecha = state.fecha;
+  var pProg = fetchProg(fecha).then(function(rows){
+    if(rows && rows.length){ state.prog = rows; state.progSource = "base"; }
+    else {
+      var fb = FALLBACK_PROG.filter(function(r){ return r.fecha===fecha; });
+      state.prog = fb; state.progSource = fb.length ? "respaldo" : "base";
+    }
+    return true;
+  }).catch(function(e){
+    var fb = FALLBACK_PROG.filter(function(r){ return r.fecha===fecha; });
+    state.prog = fb; state.progSource = fb.length ? "respaldo" : "base";
+    throw e;
+  });
+  var pEv = fetchEventos(fecha).then(function(rows){ state.eventos = rows||[]; return true; })
+    .catch(function(e){ state.eventos = []; throw e; });
+  return Promise.allSettled([pProg, pEv]).then(function(res){
+    var ok = res[0].status==="fulfilled" || res[1].status==="fulfilled";
+    var bothBad = res[0].status==="rejected" && res[1].status==="rejected";
+    if(bothBad){
+      var m = (res[0].reason && res[0].reason.message) || "";
+      setConn(false, /permission denied/i.test(m) ? "la base aún no da permiso de lectura a esta página" : "reintentando cada 30 s");
+    } else setConn(true);
+    markSync();
+    renderBoard(); renderPos(); renderSos();
+    loadMapPositions();
+  });
+}
+
+function eventosDe(turno, tipoEvento){
+  return state.eventos.filter(function(e){ return e.turno===turno && (!tipoEvento || e.tipo_evento===tipoEvento); });
+}
+
+/* Asigna eventos SUBIO a paradas: ENTRADA consume primero, luego SALIDA (mismo turno y usuario). */
+function mapaReales(){
+  var usados = {}, reales = {};
+  var ordenRec = ["ENTRADA","SALIDA"];
+  ordenRec.forEach(function(tipo){
+    state.prog.filter(function(p){ return p.tipo===tipo; }).forEach(function(p){
+      var ev = null;
+      if(p.usuario==="PLANTA AUDI"){
+        if(tipo==="ENTRADA") ev = eventosDe(p.turno,"LLEGO_PLANTA")[0] || null;
+        else ev = eventosDe(p.turno,"INICIO").filter(function(e){ return !usados[e.id]; })[0] || null;
+      } else {
+        var cand = eventosDe(p.turno,"SUBIO").filter(function(e){ return e.usuario===p.usuario && !usados[e.id]; });
+        ev = cand[0] || null;
+      }
+      if(ev){ usados[ev.id]=true; reales[p.turno+"|"+tipo+"|"+p.orden]=ev; }
+    });
+  });
+  return reales;
+}
+
+function kmDeRecorrido(turno){
+  var evs = state.eventos.filter(function(e){ return e.turno===turno && e.km!=null; });
+  if(!evs.length) return null;
+  var cierre = evs.filter(function(e){ return e.tipo_evento==="CIERRE"; });
+  var pool = cierre.length?cierre:evs;
+  return pool[pool.length-1].km;
+}
+function ultimoGPS(turno){
+  var evs = state.eventos.filter(function(e){ return e.lat!=null && e.lng!=null && (!turno || e.turno===turno); });
+  return evs.length ? evs[evs.length-1] : null;
+}
+
+/* ================= Mapa en vivo ================= */
+/* La unidad de cada evento se identifica por las placas en la nota («Unidad UDT635B…»);
+   si la nota no las trae, se respalda con el conductor mencionado o con el turno/día. */
+function unidadDeEvento(e){
+  var bruto = ((e && e.nota) || "") + " " + ((e && e.usuario) || "");
+  var norm = bruto.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if(norm.indexOf("UDT635B")>=0) return "taxi";
+  if(norm.indexOf("81RC2V")>=0) return "sprinter";
+  var up = bruto.toUpperCase();
+  if(up.indexOf("VICENTE")>=0 || up.indexOf("SPRINTER")>=0) return "sprinter";
+  if(up.indexOf("CARLOS")>=0 || up.indexOf("FERMAN")>=0) return "taxi";
+  var f = (e && e.fecha) || state.fecha || "";
+  var dow = null;
+  if(f) dow = new Date(f+"T12:00:00").getDay();
+  if(dow===0 || dow===6) return "sprinter"; /* sáb–dom la Sprinter cubre los tres turnos */
+  if(e && e.turno==="22:00-06:00") return "sprinter"; /* entre semana, la noche es de la Sprinter */
+  return "taxi";
+}
+function posicionesPorUnidad(candidatos){
+  var pos = { taxi: null, sprinter: null };
+  var ordenados = (candidatos||[]).slice().sort(function(a,b){ return new Date(b.created_at) - new Date(a.created_at); });
+  ordenados.forEach(function(e){
+    if(!e || e.lat==null || e.lng==null) return;
+    var u = unidadDeEvento(e);
+    if(!pos[u]) pos[u] = e;
+  });
+  return pos;
+}
+function loadMapPositions(){
+  return supaFetch("eventos?select=*&lat=not.is.null&lng=not.is.null&order=created_at.desc&limit=600")
+    .then(function(rows){ state.posiciones = posicionesPorUnidad(rows||[]); renderMap(); })
+    .catch(function(){ state.posiciones = posicionesPorUnidad(state.eventos); renderMap(); });
+}
+var VAN_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#fff" d="M5.2 3.5h13.6c.7 0 1.2.5 1.2 1.2v10.6c0 .5-.2 1-.6 1.3v2.2c0 .7-.5 1.2-1.2 1.2h-.5c-.7 0-1.2-.5-1.2-1.2v-1.3H7.5v1.3c0 .7-.5 1.2-1.2 1.2h-.5c-.7 0-1.2-.5-1.2-1.2v-2.2c-.4-.3-.6-.8-.6-1.3V4.7c0-.7.5-1.2 1.2-1.2Zm1.3 2.2v4.6h11V5.7h-11ZM8.2 14.6a1.35 1.35 0 1 0 0-2.7 1.35 1.35 0 0 0 0 2.7Zm7.6 0a1.35 1.35 0 1 0 0-2.7 1.35 1.35 0 0 0 0 2.7Z"/></svg>';
+function markerIcon(u){
+  return L.divIcon({
+    className: "unit-wrap",
+    html: '<div class="unit-marker"><div class="unit-pin" style="--ring:'+u.color+';--halo:'+u.halo+'">'+VAN_SVG+'</div><div class="unit-label">'+esc(u.placas)+'</div></div>',
+    iconSize: [66,54], iconAnchor: [23,46], popupAnchor: [12,-42]
+  });
+}
+function popupHtml(u, ev){
+  var h = '<div class="pop"><div class="pop-t">'+esc(u.tipo)+' · '+esc(u.placas)+'</div>'+
+    '<div>Conductor: <b>'+esc(u.conductor)+'</b></div>'+
+    '<div>Último reporte: '+esc(ev.tipo_evento || "GPS")+' · '+esc(horaDe(ev.created_at))+' h ('+esc(haceTexto(ev.created_at))+')</div>';
+  if(ev.turno) h += '<div>Turno: '+esc(ev.turno)+'</div>';
+  if(ev.km!=null) h += '<div>'+Number(ev.km).toFixed(1)+' km acumulados</div>';
+  h += '<div style="margin-top:6px"><a href="'+esc(mapsLink(ev.lat, ev.lng))+'" target="_blank" rel="noopener">Abrir en Google Maps</a></div></div>';
+  return h;
+}
+function renderMapFallback(){
+  var el = $("liveMap");
+  if(!el || state.map) return;
+  /* Sin Leaflet, se muestra la posición más reciente en un mapa de Google embebido:
+     el posicionamiento se ve aunque la librería del mapa no haya cargado. */
+  var best = null;
+  if(state.posiciones){
+    UNIDADES.forEach(function(u){
+      var ev = state.posiciones[u.id];
+      if(ev && (!best || new Date(ev.created_at) > new Date(best.created_at))) best = ev;
+    });
+  }
+  if(best){
+    el.innerHTML = '<iframe title="Mapa con la última posición reportada" src="https://www.google.com/maps?q='+Number(best.lat)+','+Number(best.lng)+'&z=15&output=embed" loading="lazy"></iframe>';
+  } else {
+    el.innerHTML = '<div class="map-fallback">El mapa no cargó (revisa tu conexión). Las posiciones siguen disponibles en la lista de abajo y en «Ver en Maps» de la tarjeta superior.</div>';
+  }
+}
+var leafletRetryStarted = false;
+function loadLeafletAlt(){
+  if(leafletRetryStarted || window.L) return;
+  leafletRetryStarted = true;
+  var css = document.createElement("link");
+  css.rel = "stylesheet"; css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+  document.head.appendChild(css);
+  var s = document.createElement("script");
+  s.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+  s.onload = function(){ initMap(); renderMap(); };
+  s.onerror = function(){ renderMapFallback(); };
+  document.body.appendChild(s);
+}
+function initMap(){
+  if(state.map) return;
+  if(!window.L){ loadLeafletAlt(); renderMapFallback(); return; }
+  var el = $("liveMap"); if(!el) return;
+  el.innerHTML = "";
+  state.map = L.map("liveMap").setView([19.13, -97.99], 10); /* entre Puebla y Planta Audi */
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(state.map);
+  var plantaIcon = L.divIcon({ className: "planta-wrap", html: '<div class="planta-pin">AUDI</div>', iconSize: [44,22], iconAnchor: [22,11] });
+  L.marker([PLANTA.lat, PLANTA.lng], { icon: plantaIcon }).addTo(state.map)
+    .bindPopup('<div class="pop"><div class="pop-t">Planta Audi</div><div>Destino de los recorridos.</div><div style="margin-top:6px"><a href="'+esc(mapsLink(PLANTA.lat, PLANTA.lng))+'" target="_blank" rel="noopener">Abrir en Google Maps</a></div></div>');
+  setTimeout(function(){ if(state.map) state.map.invalidateSize(); }, 300);
+}
+function renderMapStatus(){
+  var box = $("mapStatus"); if(!box) return;
+  box.innerHTML = UNIDADES.map(function(u){
+    var ev = state.posiciones ? state.posiciones[u.id] : null;
+    var s = ev
+      ? esc(ev.tipo_evento || "GPS")+' · '+esc(horaDe(ev.created_at))+' h · '+esc(haceTexto(ev.created_at))+' · '+Number(ev.lat).toFixed(5)+', '+Number(ev.lng).toFixed(5)
+      : "Sin reporte aún — cuando reporte desde su app, su pin aparece en el mapa.";
+    return '<div class="unitrow"><span class="swatch" style="border:3px solid '+u.color+';box-shadow:0 0 0 3px '+u.halo+'"></span>'+
+      '<span class="who"><span class="t">'+esc(u.tipo)+' '+esc(u.placas)+' · '+esc(u.conductor)+'</span><br><span class="s">'+s+'</span></span>'+
+      (ev ? '<a href="'+esc(mapsLink(ev.lat, ev.lng))+'" target="_blank" rel="noopener">Ver en Maps</a>' : '')+
+      '</div>';
+  }).join("");
+}
+function renderMap(){
+  renderMapStatus();
+  if(!window.L){ loadLeafletAlt(); renderMapFallback(); return; }
+  initMap();
+  if(!state.map) return;
+  var bounds = [];
+  UNIDADES.forEach(function(u){
+    var ev = state.posiciones ? state.posiciones[u.id] : null;
+    if(ev){
+      var latlng = [Number(ev.lat), Number(ev.lng)];
+      bounds.push(latlng);
+      if(state.markers[u.id]){
+        state.markers[u.id].setLatLng(latlng);
+        state.markers[u.id].setIcon(markerIcon(u));
+        state.markers[u.id].setPopupContent(popupHtml(u, ev));
+      } else {
+        state.markers[u.id] = L.marker(latlng, { icon: markerIcon(u) }).addTo(state.map).bindPopup(popupHtml(u, ev));
+      }
+    } else if(state.markers[u.id]){
+      state.map.removeLayer(state.markers[u.id]);
+      delete state.markers[u.id];
+    }
+  });
+  if(bounds.length){
+    /* Encuadra la primera vez y reencuadra siempre que un pin quede fuera de la
+       vista actual: los pines nunca quedan escondidos fuera de pantalla. */
+    var view = null;
+    try{ view = state.map.getBounds(); }catch(e){}
+    var fuera = !view || bounds.some(function(b){ return !view.contains(b); });
+    if(!state.mapFitted || fuera){
+      state.mapFitted = true;
+      if(bounds.length===1) state.map.setView(bounds[0], 13);
+      else state.map.fitBounds(bounds, { padding: [55,55], maxZoom: 13 });
+      setTimeout(function(){ if(state.map) state.map.invalidateSize(); }, 250);
+    }
+  }
+}
+
+function renderSos(){
+  var sos = state.eventos.filter(function(e){ return e.tipo_evento==="SOS"; });
+  var b = $("sosBanner");
+  if(!sos.length){ b.className=""; b.innerHTML=""; return; }
+  var last = sos[sos.length-1];
+  b.className = "show";
+  b.innerHTML = '<span class="t">⚠ SOS del taxista</span><br>Reportado a las '+esc(horaDe(last.created_at))+
+    (last.lat!=null ? ' · <a href="'+esc(mapsLink(last.lat,last.lng))+'" target="_blank" rel="noopener">Ver ubicación en Maps</a>' : '')+
+    (last.nota ? '<br>'+esc(last.nota) : '');
+}
+
+function renderPos(){
+  var ev = ultimoGPS(null);
+  $("posFechaLab").textContent = fechaLinda(state.fecha);
+  if(!ev){
+    $("posBig").textContent = "Sin reportes de posición todavía";
+    $("posSub").textContent = "Cuando Carlos reporte desde su app, aquí verás dónde va y hace cuánto se actualizó.";
+    $("posMaps").classList.add("hidden");
+    return;
+  }
+  $("posBig").textContent = "Unidad en recorrido · "+haceTexto(ev.created_at);
+  var extra = "Último reporte a las "+horaDe(ev.created_at)+" h";
+  if(ev.turno) extra += " · Turno "+ev.turno;
+  if(ev.tipo_evento==="GPS") extra += " · posición automática (cada minuto)";
+  else if(ev.tipo_evento) extra += " · al reportar «"+ev.tipo_evento+"»";
+  if(ev.km!=null) extra += " · "+Number(ev.km).toFixed(1)+" km acumulados";
+  $("posSub").textContent = extra;
+  var a = $("posMaps"); a.href = mapsLink(ev.lat, ev.lng); a.classList.remove("hidden");
+}
+
+function renderBoard(){
+  var board = $("board");
+  var reales = mapaReales();
+  if(!state.prog.length){
+    board.innerHTML = '<div class="card"><div class="empty">No hay programación cargada para este día en la base. Cárgala abajo en «Cargar programación» pegando las filas CSV de la semana.</div></div>';
+    $("boardNote").textContent = "Sin programación para el "+fechaLinda(state.fecha)+".";
+    return;
+  }
+  $("boardNote").textContent = "Programación del "+fechaLinda(state.fecha)+
+    (state.progSource==="respaldo" ? " (Semana 49 precargada; se mostrará la de la base en cuanto responda)" : " (desde la base central)")+
+    " · hora programada contra hora real reportada por el taxista.";
+  var html = "";
+  TURNOS.forEach(function(turno){
+    ["ENTRADA","SALIDA"].forEach(function(tipo){
+      var paradas = state.prog.filter(function(p){ return p.turno===turno && p.tipo===tipo; })
+        .sort(function(a,b){ return a.orden-b.orden; });
+      if(!paradas.length) return;
+      var km = kmDeRecorrido(turno);
+      var gps = ultimoGPS(turno);
+      var hechas = paradas.filter(function(p){ return reales[turno+"|"+tipo+"|"+p.orden]; }).length;
+      var chips = '<span class="chip">'+hechas+" de "+paradas.length+" paradas reportadas</span>";
+      if(tipo==="ENTRADA" && km!=null) chips += '<span class="chip ok">'+Number(km).toFixed(1)+' km</span>';
+      if(gps) chips += '<span class="chip">GPS '+haceTexto(gps.created_at)+'</span>';
+      html += '<section class="card"><header><span class="tt"><span class="tipo">'+tipo+'</span> · '+turno+'</span><span class="meta">'+chips+'</span></header>';
+      paradas.forEach(function(p){
+        var ev = reales[turno+"|"+tipo+"|"+p.orden];
+        var realHtml;
+        if(ev){
+          var prog = minsDe(p.hora_programada), realM = null;
+          var d = new Date(ev.created_at);
+          var mx = new Intl.DateTimeFormat("en-GB",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hour12:false}).format(d).split(":");
+          realM = parseInt(mx[0],10)*60+parseInt(mx[1],10);
+          var dif = (prog!=null && realM!=null) ? realM-prog : 0;
+          var cls = (tipo==="ENTRADA" && Math.abs(dif)<=10) || tipo==="SALIDA" ? "real-ok" : "real-late";
+          var difTxt = prog!=null ? (dif===0 ? " a tiempo" : (dif>0 ? " +"+dif+" min" : " "+dif+" min")) : "";
+          realHtml = '<span>Real: <span class="'+cls+'">'+horaDe(ev.created_at)+' h</span>'+difTxt+'</span>';
+        } else {
+          realHtml = '<span>Real: <b>pendiente</b></span>';
+        }
+        html += '<div class="stop'+(ev?" done":"")+(p.usuario==="PLANTA AUDI"?" planta":"")+'">'+
+          '<span class="n">'+(ev?"✓":p.orden)+'</span>'+
+          '<span class="who"><span class="name">'+esc(p.usuario)+'</span>'+
+          '<span class="times" style="display:flex"><span>Programada: <b>'+esc(p.hora_programada)+' h</b></span>'+realHtml+'</span></span>'+
+          (p.lat!=null ? '<a class="maps" href="'+esc(mapsLink(p.lat,p.lng))+'" target="_blank" rel="noopener">Maps</a>' : '')+
+          '</div>';
+      });
+      html += '</section>';
+    });
+  });
+  board.innerHTML = html || '<div class="card"><div class="empty">Sin recorridos para este día.</div></div>';
+}
+
+function loadCierres(){
+  fetchCierres().then(function(rows){
+    var tb = $("bitBody");
+    if(!rows || !rows.length){ tb.innerHTML = '<tr><td colspan="5">Todavía no hay cierres registrados. Cuando Carlos cierre un recorrido en su app, aparecerá aquí con sus km reales.</td></tr>'; return; }
+    tb.innerHTML = rows.map(function(e){
+      /* El recorrido (ENTRADA/SALIDA) puede venir en la nota del cierre; si no, se deja el tipo de evento. */
+      var rec = "—";
+      if(e.nota){ var m = String(e.nota).match(/ENTRADA|SALIDA/i); if(m) rec = m[0].toUpperCase(); }
+      return '<tr><td>'+esc(fechaLinda(e.fecha||""))+'</td><td>'+esc(e.turno||"—")+'</td><td>'+rec+'</td><td>'+(e.km!=null?Number(e.km).toFixed(1)+" km":"—")+'</td><td>'+esc(horaDe(e.created_at))+' h</td></tr>';
+    }).join("");
+  }).catch(function(){
+    $("bitBody").innerHTML = '<tr><td colspan="5">No se pudieron leer las bitácoras de la base en este momento. Se reintenta con la actualización automática de 30 s.</td></tr>';
+  });
+}
+
+/* ================= PDF ================= */
+function buildPDF(fechaOFechas, titulo){
+  if(!window.jspdf){ showMsg($("pdfMsg"), "La librería de PDF no cargó (revisa tu conexión) e inténtalo de nuevo.", false); return; }
+  var fechas = Array.isArray(fechaOFechas) ? fechaOFechas : [fechaOFechas];
+  var desde = fechas[0], hasta = fechas[fechas.length-1];
+  var get = (desde===hasta) ? fetchProg(desde) : fetchProgRango(desde, hasta);
+  get.then(function(rows){
+    var prog = (rows && rows.length) ? rows : FALLBACK_PROG.filter(function(r){ return r.fecha>=desde && r.fecha<=hasta; });
+    if(!prog.length){ showMsg($("pdfMsg"), "No hay programación guardada para ese periodo, así que no se generó el PDF.", false); return; }
+    var doc = new window.jspdf.jsPDF({unit:"pt", format:"letter"});
+    var W = doc.internal.pageSize.getWidth(), M = 40, y = 48;
+    function nuevaPaginaSiFalta(need){ if(y+need > doc.internal.pageSize.getHeight()-40){ doc.addPage(); y = 48; } }
+    doc.setFont("helvetica","bold"); doc.setFontSize(15);
+    doc.text(titulo, M, y); y += 16;
+    doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(110);
+    doc.text("Transporte de personal Tata (TCS) · Planta Audi · SETTEPI — el usuario debe estar 10 minutos antes en su parada.", M, y);
+    doc.setTextColor(0); y += 20;
+    fechas.forEach(function(f){
+      var delDia = prog.filter(function(p){ return p.fecha===f; });
+      if(!delDia.length) return;
+      nuevaPaginaSiFalta(60);
+      doc.setFont("helvetica","bold"); doc.setFontSize(12.5);
+      doc.text(fechaLinda(f).replace(/^./, function(c){ return c.toUpperCase(); }), M, y); y += 6;
+      doc.setDrawColor(185,126,16); doc.setLineWidth(2); doc.line(M, y, W-M, y); y += 16;
+      TURNOS.forEach(function(turno){
+        ["ENTRADA","SALIDA"].forEach(function(tipo){
+          var paradas = delDia.filter(function(p){ return p.turno===turno && p.tipo===tipo; }).sort(function(a,b){ return a.orden-b.orden; });
+          if(!paradas.length) return;
+          nuevaPaginaSiFalta(70);
+          doc.setFont("helvetica","bold"); doc.setFontSize(10.5);
+          doc.text(tipo+"  ·  Turno "+turno, M, y); y += 13;
+          doc.setFontSize(8.5); doc.setTextColor(110);
+          doc.text("Usuario", M, y); doc.text("Horario", W-M-150, y); doc.text("Ubicación", W-M-80, y);
+          doc.setTextColor(0); y += 4; doc.setDrawColor(200); doc.setLineWidth(.6); doc.line(M, y, W-M, y); y += 12;
+          doc.setFont("helvetica","normal"); doc.setFontSize(9.5);
+          paradas.forEach(function(p){
+            nuevaPaginaSiFalta(16);
+            doc.text(String(p.usuario), M, y);
+            doc.text(String(p.hora_programada)+" h", W-M-150, y);
+            if(p.lat!=null){ doc.setTextColor(30,90,160); doc.textWithLink("Abrir en Maps", W-M-80, y, {url: mapsLink(p.lat,p.lng)}); doc.setTextColor(0); }
+            y += 14;
+          });
+          y += 10;
+        });
+      });
+      y += 8;
+    });
+    var nombre = (fechas.length>1 ? "programacion-tata-tcs-semana.pdf" : "programacion-tata-tcs-"+desde+".pdf");
+    doc.save(nombre);
+    showMsg($("pdfMsg"), "PDF generado: "+nombre+" ("+prog.length+" paradas).", true);
+  }).catch(function(){
+    var prog = FALLBACK_PROG.filter(function(r){ return r.fecha>=desde && r.fecha<=hasta; });
+    if(prog.length){ showMsg($("pdfMsg"), "La base no respondió; se generó el PDF con la Semana 49 precargada.", true);
+      /* reutiliza el flujo con datos locales */
+      var ev = new CustomEvent("pdf-fallback", {detail:{prog:prog, fechas:fechas, titulo:titulo, desde:desde, hasta:hasta}});
+      document.dispatchEvent(ev);
+    } else showMsg($("pdfMsg"), "No se pudo generar el PDF: la base no respondió y no hay datos locales de ese periodo.", false);
+  });
+}
+/* Generación con datos ya en memoria (respaldo) */
+document.addEventListener("pdf-fallback", function(e){
+  var d = e.detail, prog = d.prog, fechas = d.fechas;
+  var doc = new window.jspdf.jsPDF({unit:"pt", format:"letter"});
+  var W = doc.internal.pageSize.getWidth(), M = 40, y = 48;
+  function np(n){ if(y+n > doc.internal.pageSize.getHeight()-40){ doc.addPage(); y = 48; } }
+  doc.setFont("helvetica","bold"); doc.setFontSize(15); doc.text(d.titulo, M, y); y += 22;
+  fechas.forEach(function(f){
+    var delDia = prog.filter(function(p){ return p.fecha===f; }); if(!delDia.length) return;
+    np(60); doc.setFontSize(12.5); doc.text(fechaLinda(f), M, y); y += 18;
+    TURNOS.forEach(function(turno){ ["ENTRADA","SALIDA"].forEach(function(tipo){
+      var paradas = delDia.filter(function(p){ return p.turno===turno && p.tipo===tipo; }).sort(function(a,b){ return a.orden-b.orden; });
+      if(!paradas.length) return;
+      np(60); doc.setFontSize(10.5); doc.text(tipo+" · Turno "+turno, M, y); y += 14; doc.setFontSize(9.5); doc.setFont("helvetica","normal");
+      paradas.forEach(function(p){ np(16); doc.text(String(p.usuario), M, y); doc.text(String(p.hora_programada)+" h", W-M-150, y);
+        if(p.lat!=null){ doc.setTextColor(30,90,160); doc.textWithLink("Abrir en Maps", W-M-80, y, {url: mapsLink(p.lat,p.lng)}); doc.setTextColor(0); } y += 14; });
+      doc.setFont("helvetica","bold"); y += 8;
+    }); });
+  });
+  doc.save(fechas.length>1 ? "programacion-tata-tcs-semana.pdf" : "programacion-tata-tcs-"+d.desde+".pdf");
+});
+
+/* ================= Carga CSV ================= */
+function parseCSV(text){
+  var rows = [], row = [], cur = "", inQ = false, i, c;
+  for(i=0;i<text.length;i++){ c = text[i];
+    if(inQ){ if(c==='"'){ if(text[i+1]==='"'){ cur+='"'; i++; } else inQ=false; } else cur+=c; }
+    else if(c==='"') inQ = true;
+    else if(c===","){ row.push(cur); cur=""; }
+    else if(c==="\n"){ row.push(cur); rows.push(row); row=[]; cur=""; }
+    else if(c!=="\r") cur+=c;
+  }
+  if(cur.length || row.length){ row.push(cur); rows.push(row); }
+  return rows.filter(function(r){ return r.length>1 || (r[0] && r[0].trim()); });
+}
+function cargarCSV(){
+  var msg = $("csvMsg");
+  var raw = $("csvText").value.trim();
+  if(!raw){ showMsg(msg, "Pega primero las filas CSV en el área de texto.", false); return; }
+  var rows;
+  try{ rows = parseCSV(raw); }catch(e){ showMsg(msg, "No se pudo leer el CSV: "+e.message, false); return; }
+  if(rows.length<2){ showMsg(msg, "El CSV necesita el encabezado y al menos una fila de datos.", false); return; }
+  var head = rows[0].map(function(h){ return h.trim().toLowerCase(); });
+  var idx = {}; ["fecha","turno","tipo","orden","usuario","hora_programada","lat","lng"].forEach(function(k){ idx[k]=head.indexOf(k); });
+  var faltan = Object.keys(idx).filter(function(k){ return idx[k]<0; });
+  if(faltan.length){ showMsg(msg, "Faltan columnas en el encabezado: "+faltan.join(", "), false); return; }
+  var datos = [], errores = [];
+  for(var i=1;i<rows.length;i++){
+    var r = rows[i], g = function(k){ return (r[idx[k]]||"").trim(); };
+    var rec = { fecha: g("fecha"), turno: g("turno").replace(/\s+/g,""), tipo: g("tipo").toUpperCase(),
+      orden: parseInt(g("orden"),10), usuario: g("usuario"), hora_programada: g("hora_programada"),
+      lat: parseFloat(g("lat")), lng: parseFloat(g("lng")) };
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(rec.fecha) || TURNOS.indexOf(rec.turno)<0 || ["ENTRADA","SALIDA"].indexOf(rec.tipo)<0 ||
+       isNaN(rec.orden) || !rec.usuario || !/^\d{1,2}:\d{2}$/.test(rec.hora_programada) || isNaN(rec.lat) || isNaN(rec.lng)){
+      errores.push("Fila "+(i+1)); continue;
+    }
+    rec.hora_programada = pad(parseInt(rec.hora_programada.split(":")[0],10))+":"+rec.hora_programada.split(":")[1];
+    datos.push(rec);
+  }
+  if(!datos.length){ showMsg(msg, "Ninguna fila válida. Revisa el formato"+(errores.length?" (errores en: "+errores.join(", ")+")":"")+".", false); return; }
+  var fechas = []; datos.forEach(function(d){ if(fechas.indexOf(d.fecha)<0) fechas.push(d.fecha); });
+  var btn = $("csvBtn"); btn.disabled = true; btn.textContent = "Cargando…";
+  var cadena = Promise.resolve();
+  if($("csvReplace").checked){
+    cadena = fechas.reduce(function(p, f){
+      return p.then(function(){ return supaFetch("programacion?fecha=eq."+f, {method:"DELETE", headers:{"Prefer":"return=minimal"}}); });
+    }, Promise.resolve());
+  }
+  cadena.then(function(){
+    return supaFetch("programacion", { method:"POST", headers:{"Prefer":"return=minimal"}, body: JSON.stringify(datos) });
+  }).then(function(){
+    btn.disabled = false; btn.textContent = "Cargar a la base";
+    showMsg(msg, "Listo: "+datos.length+" filas cargadas en la base para "+fechas.length+" día(s): "+fechas.join(", ")+
+      (errores.length ? ". Se saltaron "+errores.length+" fila(s) con error: "+errores.join(", ")+"." : "."), true);
+    if(fechas.indexOf(state.fecha)>=0) loadDay();
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = "Cargar a la base";
+    showMsg(msg, "La base no aceptó la carga: "+e.message+". Nada quedó guardado; revisa permisos de la tabla programacion e inténtalo de nuevo.", false);
+  });
+}
+
+/* ================= Tiempo real ================= */
+function subscribeRealtime(){
+  try{
+    if(!window.supabase) return;
+    var client = window.supabase.createClient(SUPA_URL, SUPA_KEY);
+    client.channel("monitor-eventos")
+      .on("postgres_changes", { event:"INSERT", schema:"public", table:"eventos" }, function(payload){
+        if(payload && payload.new && payload.new.fecha===state.fecha){ loadDay(); }
+        loadMapPositions();
+        loadCierres();
+      })
+      .subscribe();
+  }catch(e){ /* el refresco de 30 s cubre el tablero */ }
+}
+
+/* ================= Arranque / PIN ================= */
+function entrar(){
+  $("gate").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  state.fecha = todayISO();
+  /* Si hoy no es parte de la Semana 49 precargada y la base aún no responde, se muestra hoy igualmente (vacío honesto). */
+  $("fechaSel").value = state.fecha;
+  initMap();
+  if(!window.L) loadLeafletAlt();
+  setTimeout(function(){ if(state.map) state.map.invalidateSize(); }, 900);
+  loadDay(); loadCierres(); subscribeRealtime();
+  setInterval(function(){ loadDay(); loadCierres(); }, 30000);
+  setInterval(function(){ renderPos(); renderBoard(); renderMapStatus(); }, 60000); /* frescura «hace X min» */
+}
+$("pinForm").addEventListener("submit", function(e){
+  e.preventDefault();
+  if($("pinInput").value.trim()===PIN_OK){ try{ sessionStorage.setItem("tata_pin","1"); }catch(err){} entrar(); }
+  else { $("pinErr").textContent = "PIN incorrecto. Inténtalo de nuevo."; $("pinInput").value=""; }
+});
+try{ if(sessionStorage.getItem("tata_pin")==="1"){ entrar(); } }catch(err){}
+
+$("fechaSel").addEventListener("change", function(){ state.fecha = this.value || todayISO(); loadDay(); });
+$("prevDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha,-1); $("fechaSel").value = state.fecha; loadDay(); });
+$("nextDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha, 1); $("fechaSel").value = state.fecha; loadDay(); });
+$("hoyBtn").addEventListener("click", function(){ state.fecha = todayISO(); $("fechaSel").value = state.fecha; loadDay(); });
+$("refreshBtn").addEventListener("click", function(){ loadDay(); loadCierres(); });
+$("csvBtn").addEventListener("click", cargarCSV);
+$("csvEjemplo").addEventListener("click", function(){
+  var f = FALLBACK_PROG.slice(0,3);
+  var txt = "fecha,turno,tipo,orden,usuario,hora_programada,lat,lng\n" + f.map(function(r){
+    return [r.fecha, r.turno, r.tipo, r.orden, '"'+r.usuario+'"', r.hora_programada, r.lat, r.lng].join(",");
+  }).join("\n");
+  showMsg($("csvMsg"), "Ejemplo con las primeras paradas del lunes 07 (Semana 49):\n"+txt, true);
+  $("csvMsg").style.whiteSpace = "pre-wrap";
+});
+$("pdfDia").addEventListener("click", function(){ buildPDF(state.fecha, "Programación Tata (TCS) — "+fechaLinda(state.fecha)); });
+$("pdfSemana").addEventListener("click", function(){
+  var fechas = []; FALLBACK_PROG.forEach(function(r){ if(fechas.indexOf(r.fecha)<0) fechas.push(r.fecha); });
+  fechas.sort();
+  /* Semana = lunes a domingo de la fecha seleccionada */
+  var d = new Date(state.fecha+"T12:00:00"); var dow = (d.getDay()+6)%7;
+  var lunes = shiftISO(state.fecha, -dow), domingo = shiftISO(lunes, 6);
+  var rango = []; for(var i=0;i<7;i++) rango.push(shiftISO(lunes,i));
+  buildPDF(rango, "Programación semanal Tata (TCS) — del "+lunes+" al "+domingo);
+});
+</script>
+</body>
+</html>
