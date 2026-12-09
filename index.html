@@ -1020,6 +1020,24 @@ function esc2Unidad(e){
   return x ? ("Unidad " + x.placas + " (" + x.conductor + ")") : "";
 }
 
+/* ===== Restablecimiento diario de las fechas de consulta =====
+   Si el monitor queda abierto al cambiar el día, las fechas de «Descarga por
+   fechas» vuelven a HOY y la del Histórico a AYER, sin tocar el día que el
+   coordinador esté revisando en el tablero principal. */
+var diaSistema = new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date());
+function fechaMenosDias(n){
+  return new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date(new Date().getTime() - n*86400000));
+}
+function revisarCambioDia(){
+  var hoy = new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date());
+  if(hoy === diaSistema) return;
+  diaSistema = hoy;
+  $("rgDesde").value = hoy; $("rgHasta").value = hoy;
+  $("rgMsg").textContent = "";
+  $("histFecha").value = fechaMenosDias(1);
+  $("histBoard").innerHTML = ""; $("histResumen").textContent = "";
+}
+
 function renderPos(){
   var ev = ultimoGPS(null);
   $("posFechaLab").textContent = fechaLinda(state.fecha);
@@ -1641,7 +1659,7 @@ function entrar(){
   if(!window.L) loadLeafletAlt();
   setTimeout(function(){ if(state.map) state.map.invalidateSize(); }, 900);
   loadDay(); loadCierres(); loadHistInc(); subscribeRealtime();
-  setInterval(function(){ loadDay(); loadCierres(); loadHistInc(); }, 30000);
+  setInterval(function(){ loadDay(); loadCierres(); loadHistInc(); revisarCambioDia(); }, 30000);
   setInterval(function(){ renderPos(); renderBoard(); renderMapStatus(); }, 60000); /* frescura «hace X min» */
 }
 $("pinForm").addEventListener("submit", function(e){
