@@ -239,6 +239,7 @@
   <h2 class="sec">Mapa en vivo</h2>
   <p class="sec-note">Las unidades sobre el mapa, como en el rastreo de ruta: pin con las placas de cada unidad en su última posición GPS reportada. Toca un pin para ver el detalle y abrirlo en Google Maps. El mapa se mueve solo cuando entra un reporte nuevo.</p>
   <div id="liveMap" role="img" aria-label="Mapa con la posición actual del taxi y la Sprinter"></div>
+  <div class="btnrow"><button class="btn hidden" id="rutaOffBtn" type="button" onclick="quitarRuta()">Quitar ruta del mapa</button></div>
   <div class="mapstatus" id="mapStatus"></div>
 
   <h2 class="sec">Tablero en vivo</h2>
@@ -394,8 +395,8 @@
   <div class="panel">
     <div class="bit-scroll">
       <table class="bit">
-        <thead><tr><th>Fecha</th><th>Turno</th><th>Recorrido</th><th>Km totales</th><th>Hora de cierre</th></tr></thead>
-        <tbody id="bitBody"><tr><td colspan="5">Cargando bitácoras…</td></tr></tbody>
+        <thead><tr><th>Fecha</th><th>Turno</th><th>Recorrido</th><th>Km totales</th><th>Hora de cierre</th><th>Mapa</th></tr></thead>
+        <tbody id="bitBody"><tr><td colspan="6">Cargando bitácoras…</td></tr></tbody>
       </table>
     </div>
   </div>
@@ -685,6 +686,7 @@ function renderMapStatus(){
     return '<div class="unitrow"><span class="swatch" style="border:3px solid '+u.color+';box-shadow:0 0 0 3px '+u.halo+'"></span>'+
       '<span class="who"><span class="t">'+esc(u.tipo)+' '+esc(u.placas)+'</span><br><span class="t" style="font-size:.95rem">'+esc(u.apellido||'')+'</span><br><span class="s">'+s+'</span></span>'+
       (ev ? '<a href="'+esc(mapsLink(ev.lat, ev.lng))+'" target="_blank" rel="noopener">Ver en Maps</a>' : '')+
+      (recorridoAbierto(u.id) ? '<button class="btn" type="button" style="margin-left:8px" onclick="cerrarRecorridoUnidad(\''+u.id+'\')">Cerrar recorrido</button>' : '')+
       '</div>';
   }).join("");
 }
@@ -798,6 +800,80 @@ function renderIncidencias(){
       '</div>';
   });
   b.innerHTML = html;
+}
+
+/* ===== Cerrar recorrido desde el monitor + ruta recorrida en el mapa ===== */
+function recorridoAbierto(unitId){
+  var abierto = null;
+  (state.eventos || []).forEach(function(e){
+    if(unidadDeEvento(e) !== unitId) return;
+    if(e.tipo_evento === "INICIO"){
+      var m = String(e.nota || "").match(/ENTRADA|SALIDA/i);
+      abierto = { turno: e.turno || "", tipo: m ? m[0].toUpperCase() : "ENTRADA", inicio: e };
+    } else if(e.tipo_evento === "CIERRE"){
+      var m2 = String(e.nota || "").match(/ENTRADA|SALIDA/i);
+      if(abierto && e.turno === abierto.turno && (!m2 || m2[0].toUpperCase() === abierto.tipo)) abierto = null;
+    }
+  });
+  return abierto;
+}
+function cerrarRecorridoUnidad(unitId){
+  var u = UNIDADES.filter(function(x){ return x.id === unitId; })[0];
+  var ab = recorridoAbierto(unitId);
+  if(!u || !ab){ alert("Esa unidad no tiene un recorrido abierto en este día."); return; }
+  if(!confirm("¿Cerrar el recorrido " + ab.tipo + " (" + ab.turno + ") de " + u.tipo + " " + u.placas + " (" + u.conductor + ")?\n\nQueda cerrado en la base con la hora actual, igual que si lo cerrara el conductor en su app.")) return;
+  var evs = (state.eventos || []).filter(function(e){ return unidadDeEvento(e) === unitId && e.km != null; });
+  var km = evs.length ? Number(evs[evs.length - 1].km) : 0;
+  var pos = state.posiciones ? state.posiciones[unitId] : null;
+  var body = { fecha: state.fecha, turno: ab.turno, tipo_evento: "CIERRE", usuario: null,
+    lat: pos ? Number(pos.lat) : null, lng: pos ? Number(pos.lng) : null, km: km,
+    nota: "Cierre de recorrido " + ab.tipo + " · Unidad " + u.placas + " (" + u.conductor + ") · km totales " + km.toFixed(2) + " · cerrado desde el monitor" };
+  supaFetch("eventos", { method: "POST", headers: { "Content-Type": "application/json", "Prefer": "return=minimal" }, body: JSON.stringify(body) })
+    .then(function(){ alert("Recorrido cerrado: " + u.tipo + " " + u.placas + " · " + ab.tipo + " " + ab.turno); loadDay(); loadCierres(); })
+    .catch(function(){ alert("No se pudo cerrar el recorrido (revisa la conexión e inténtalo de nuevo)."); });
+}
+var rutaLayer = null;
+function quitarRuta(){
+  if(rutaLayer && state.map){ state.map.removeLayer(rutaLayer); }
+  rutaLayer = null;
+  var b = $("rutaOffBtn"); if(b) b.classList.add("hidden");
+}
+function verRecorrido(cierreId){
+  var c = (state.cierresRows || []).filter(function(e){ return String(e.id) === String(cierreId); })[0];
+  if(!c){ alert("No se encontró ese cierre."); return; }
+  var unidad = unidadDeEvento(c);
+  var u = UNIDADES.filter(function(x){ return x.id === unidad; })[0] || UNIDADES[0];
+  var tipoC = (String(c.nota || "").match(/ENTRADA|SALIDA/i) || [""])[0].toUpperCase();
+  supaFetch("eventos?select=*&fecha=eq." + encodeURIComponent(c.fecha || "") + "&order=created_at.asc&limit=3000")
+    .then(function(rows){
+      rows = rows || [];
+      var cierreT = new Date(c.created_at).getTime();
+      var inicio = null;
+      rows.forEach(function(e){
+        if(unidadDeEvento(e) !== unidad || e.turno !== c.turno) return;
+        if(e.tipo_evento === "INICIO" && new Date(e.created_at).getTime() <= cierreT){
+          var m = String(e.nota || "").match(/ENTRADA|SALIDA/i);
+          if(!tipoC || (m && m[0].toUpperCase() === tipoC)) inicio = e;
+        }
+      });
+      var desde = inicio ? new Date(inicio.created_at).getTime() : 0;
+      var pts = rows.filter(function(e){
+        var t = new Date(e.created_at).getTime();
+        return unidadDeEvento(e) === unidad && e.lat != null && e.lng != null && t >= desde && t <= cierreT;
+      }).map(function(e){ return [Number(e.lat), Number(e.lng)]; });
+      if(pts.length < 2){ alert("Este servicio no tiene posiciones GPS suficientes para dibujar el recorrido (pudo ser una prueba sin movimiento)."); return; }
+      if(!window.L || !state.map){ alert("El mapa no está disponible en este momento."); return; }
+      quitarRuta();
+      var g = L.layerGroup();
+      L.polyline(pts, { color: u.color, weight: 5, opacity: .85 }).addTo(g);
+      L.circleMarker(pts[0], { radius: 7, color: "#16a34a", fillColor: "#16a34a", fillOpacity: 1 }).addTo(g).bindPopup("Inicio del recorrido" + (inicio ? " · " + horaDe(inicio.created_at) + " h" : ""));
+      L.circleMarker(pts[pts.length - 1], { radius: 7, color: "#dc2626", fillColor: "#dc2626", fillOpacity: 1 }).addTo(g).bindPopup("Cierre del recorrido · " + horaDe(c.created_at) + " h");
+      g.addTo(state.map); rutaLayer = g;
+      state.map.fitBounds(L.latLngBounds(pts).pad(0.12));
+      var b = $("rutaOffBtn"); if(b) b.classList.remove("hidden");
+      $("liveMap").scrollIntoView({ behavior: "smooth", block: "center" });
+    })
+    .catch(function(){ alert("No se pudo leer el recorrido de la base."); });
 }
 
 function renderPos(){
@@ -918,15 +994,16 @@ function descargarHistInc(formato){
 function loadCierres(){
   fetchCierres().then(function(rows){
     var tb = $("bitBody");
-    if(!rows || !rows.length){ tb.innerHTML = '<tr><td colspan="5">Todavía no hay cierres registrados. Cuando Carlos cierre un recorrido en su app, aparecerá aquí con sus km reales.</td></tr>'; return; }
+    state.cierresRows = rows;
+    if(!rows || !rows.length){ tb.innerHTML = '<tr><td colspan="6">Todavía no hay cierres registrados. Cuando Carlos cierre un recorrido en su app, aparecerá aquí con sus km reales.</td></tr>'; return; }
     tb.innerHTML = rows.map(function(e){
       /* El recorrido (ENTRADA/SALIDA) puede venir en la nota del cierre; si no, se deja el tipo de evento. */
       var rec = "—";
       if(e.nota){ var m = String(e.nota).match(/ENTRADA|SALIDA/i); if(m) rec = m[0].toUpperCase(); }
-      return '<tr><td>'+esc(fechaLinda(e.fecha||""))+'</td><td>'+esc(e.turno||"—")+'</td><td>'+rec+'</td><td>'+(e.km!=null?Number(e.km).toFixed(1)+" km":"—")+'</td><td>'+esc(horaDe(e.created_at))+' h</td></tr>';
+      return '<tr><td>'+esc(fechaLinda(e.fecha||""))+'</td><td>'+esc(e.turno||"—")+'</td><td>'+rec+'</td><td>'+(e.km!=null?Number(e.km).toFixed(1)+" km":"—")+'</td><td>'+esc(horaDe(e.created_at))+' h</td><td><button class="btn" type="button" onclick="verRecorrido('+e.id+')">Ver recorrido</button></td></tr>';
     }).join("");
   }).catch(function(){
-    $("bitBody").innerHTML = '<tr><td colspan="5">No se pudieron leer las bitácoras de la base en este momento. Se reintenta con la actualización automática de 30 s.</td></tr>';
+    $("bitBody").innerHTML = '<tr><td colspan="6">No se pudieron leer las bitácoras de la base en este momento. Se reintenta con la actualización automática de 30 s.</td></tr>';
   });
 }
 
