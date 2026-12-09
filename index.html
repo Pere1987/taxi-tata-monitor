@@ -240,6 +240,7 @@
   <p class="sec-note">Las unidades sobre el mapa, como en el rastreo de ruta: pin con las placas de cada unidad en su última posición GPS reportada. Toca un pin para ver el detalle y abrirlo en Google Maps. El mapa se mueve solo cuando entra un reporte nuevo.</p>
   <div id="liveMap" role="img" aria-label="Mapa con la posición actual del taxi y la Sprinter"></div>
   <div class="btnrow"><button class="btn hidden" id="rutaOffBtn" type="button" onclick="quitarRuta()">Quitar ruta del mapa</button></div>
+  <p class="sec-note hidden" id="rutaInfo" style="font-size:1rem"></p>
   <div class="mapstatus" id="mapStatus"></div>
 
   <h2 class="sec">Tablero en vivo</h2>
@@ -875,6 +876,7 @@ function quitarRuta(){
   if(rutaLayer && state.map){ state.map.removeLayer(rutaLayer); }
   rutaLayer = null;
   var b = $("rutaOffBtn"); if(b) b.classList.add("hidden");
+  var ri = $("rutaInfo"); if(ri) ri.classList.add("hidden");
 }
 function verRecorrido(cierreId){
   var c = (state.cierresRows || []).filter(function(e){ return String(e.id) === String(cierreId); })[0];
@@ -902,14 +904,45 @@ function verRecorrido(cierreId){
       if(pts.length < 2){ alert("Este servicio no tiene posiciones GPS suficientes para dibujar el recorrido (pudo ser una prueba sin movimiento)."); return; }
       if(!window.L || !state.map){ alert("El mapa no está disponible en este momento."); return; }
       quitarRuta();
-      var g = L.layerGroup();
-      L.polyline(pts, { color: u.color, weight: 5, opacity: .85 }).addTo(g);
-      L.circleMarker(pts[0], { radius: 7, color: "#16a34a", fillColor: "#16a34a", fillOpacity: 1 }).addTo(g).bindPopup("Inicio del recorrido" + (inicio ? " · " + horaDe(inicio.created_at) + " h" : ""));
-      L.circleMarker(pts[pts.length - 1], { radius: 7, color: "#dc2626", fillColor: "#dc2626", fillOpacity: 1 }).addTo(g).bindPopup("Cierre del recorrido · " + horaDe(c.created_at) + " h");
-      g.addTo(state.map); rutaLayer = g;
-      state.map.fitBounds(L.latLngBounds(pts).pad(0.12));
-      var b = $("rutaOffBtn"); if(b) b.classList.remove("hidden");
-      $("liveMap").scrollIntoView({ behavior: "smooth", block: "center" });
+      var durMin = inicio ? Math.round((cierreT - desde) / 60000) : null;
+      var kmApp = (c.km != null) ? Number(c.km) : null;
+      function dibujar(linea, esCalles, kmRuta){
+        var g = L.layerGroup();
+        L.polyline(linea, { color: u.color, weight: 5, opacity: .85 }).addTo(g);
+        L.circleMarker(pts[0], { radius: 7, color: "#16a34a", fillColor: "#16a34a", fillOpacity: 1 }).addTo(g).bindPopup("Inicio del recorrido" + (inicio ? " · " + horaDe(inicio.created_at) + " h" : ""));
+        L.circleMarker(pts[pts.length - 1], { radius: 7, color: "#dc2626", fillColor: "#dc2626", fillOpacity: 1 }).addTo(g).bindPopup("Cierre del recorrido · " + horaDe(c.created_at) + " h");
+        g.addTo(state.map); rutaLayer = g;
+        state.map.fitBounds(L.latLngBounds(linea).pad(0.12));
+        var b = $("rutaOffBtn"); if(b) b.classList.remove("hidden");
+        var kmTxt = (kmRuta != null ? kmRuta.toFixed(1) : (kmApp != null ? kmApp.toFixed(1) : "—"));
+        $("rutaInfo").innerHTML = "<b>" + (esCalles ? "Ruta por calles" : "Ruta por puntos GPS") + "</b> · " + esc(u.tipo) + " " + esc(u.placas) + " · " + kmTxt + " km" + (durMin != null ? " · " + durMin + " min" : "") + (inicio ? " · " + horaDe(inicio.created_at) + " → " + horaDe(c.created_at) + " h" : "");
+        $("rutaInfo").classList.remove("hidden");
+        $("liveMap").scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      /* Ruta por CALLES con OSRM (gratis): traza el camino vial entre las
+         paradas reales del viaje (inicio, subidas/bajadas, planta) y devuelve
+         los km de esa ruta. Si falla, se dibujan líneas entre puntos GPS. */
+      var stops = [];
+      rows.forEach(function(e){
+        var t = new Date(e.created_at).getTime();
+        if(unidadDeEvento(e) !== unidad || e.lat == null || e.lng == null || t < desde || t > cierreT) return;
+        if(["INICIO","SUBIO","LLEGO_PLANTA","CIERRE"].indexOf(e.tipo_evento) < 0) return;
+        var p = [Number(e.lat), Number(e.lng)];
+        var last = stops[stops.length - 1];
+        if(!last || Math.abs(last[0] - p[0]) > 0.00005 || Math.abs(last[1] - p[1]) > 0.00005) stops.push(p);
+      });
+      if(stops.length < 2){ dibujar(pts, false, null); return; }
+      var coords = stops.map(function(p){ return p[1] + "," + p[0]; }).join(";");
+      fetch("https://router.project-osrm.org/route/v1/driving/" + coords + "?overview=full&geometries=geojson")
+        .then(function(r){ return r.json(); })
+        .then(function(j){
+          if(j && j.code === "Ok" && j.routes && j.routes.length){
+            var rt = j.routes[0];
+            var linea = rt.geometry.coordinates.map(function(cc){ return [cc[1], cc[0]]; });
+            dibujar(linea, true, rt.distance != null ? rt.distance / 1000 : null);
+          } else dibujar(pts, false, null);
+        })
+        .catch(function(){ dibujar(pts, false, null); });
     })
     .catch(function(){ alert("No se pudo leer el recorrido de la base."); });
 }
