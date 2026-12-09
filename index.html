@@ -243,19 +243,9 @@
   <p class="sec-note hidden" id="rutaInfo" style="font-size:1rem"></p>
   <div class="mapstatus" id="mapStatus"></div>
 
-  <h2 class="sec">Tablero en vivo</h2>
+  <h2 class="sec">Tablero</h2>
   <p class="sec-note" id="boardNote">Paradas programadas del día contra la hora real en que cada usuario subió o bajó, según lo que reporta la app del taxista.</p>
   <div class="grid" id="board"></div>
-  <h2 class="sec">Histórico del tablero</h2>
-  <p class="sec-note">Consulta el tablero de cualquier día anterior tal como quedó: paradas programadas contra las reales que reportó el taxista.</p>
-  <div class="panel">
-    <div class="btnrow" style="margin-top:0;align-items:center">
-      <input type="date" id="histFecha">
-      <button class="btn primary" id="histBtn" type="button">Ver día</button>
-      <span class="s" id="histResumen"></span>
-    </div>
-    <div class="grid" id="histBoard" style="margin-top:12px"></div>
-  </div>
 
 
   <h2 class="sec">Descargar PDF</h2>
@@ -1002,23 +992,6 @@ function boardHTMLDe(prog, eventos){
   });
   return { html: html, hechas: totH, total: totP };
 }
-function cargarHistorico(){
-  var f = $("histFecha").value;
-  if(!f){ alert("Elige una fecha."); return; }
-  $("histResumen").textContent = "Cargando…";
-  Promise.all([ fetchProg(f), supaFetch("eventos?select=*&fecha=eq." + encodeURIComponent(f) + "&order=created_at.asc&limit=3000") ])
-    .then(function(res){
-      var prog = (res[0] && res[0].length) ? res[0] : FALLBACK_PROG.filter(function(r){ return r.fecha===f; });
-      var eventos = res[1] || [];
-      if(!prog.length){ $("histBoard").innerHTML = '<div class="card"><div class="empty">No hay programación guardada para ese día.</div></div>'; $("histResumen").textContent = ""; return; }
-      var r = boardHTMLDe(prog, eventos);
-      var kmDia = eventos.filter(function(e){ return e.tipo_evento==="CIERRE" && e.km!=null; }).reduce(function(a,e){ return a + Number(e.km); }, 0);
-      $("histBoard").innerHTML = r.html;
-      $("histResumen").textContent = fechaLinda(f) + " · " + r.hechas + " de " + r.total + " paradas reportadas · " + kmDia.toFixed(1) + " km cerrados en el día";
-    })
-    .catch(function(){ $("histResumen").textContent = "No se pudo cargar (revisa la conexión)."; });
-}
-
 /* ===== Descarga por rango de fechas (1 día a 1 mes): incidencias + alertas ===== */
 function descargarRango(formato){
   var d = $("rgDesde").value, h = $("rgHasta").value;
@@ -1075,8 +1048,6 @@ function revisarCambioDia(){
   diaSistema = hoy;
   $("rgDesde").value = hoy; $("rgHasta").value = hoy;
   $("rgMsg").textContent = "";
-  $("histFecha").value = fechaMenosDias(1);
-  $("histBoard").innerHTML = ""; $("histResumen").textContent = "";
   seenAlerts = null;
   $("sosBanner").innerHTML = ""; $("incBanner").innerHTML = "";
   var ab = $("alertBanner"); if(ab) ab.innerHTML = "";
@@ -1798,10 +1769,6 @@ $("prevDay").addEventListener("click", function(){ state.fecha = shiftISO(state.
 $("nextDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha, 1); $("fechaSel").value = state.fecha; loadDay(); });
 $("hoyBtn").addEventListener("click", function(){ state.fecha = todayISO(); $("fechaSel").value = state.fecha; loadDay(); });
 $("refreshBtn").addEventListener("click", function(){ loadDay(); loadCierres(); loadHistInc(); });
-  (function(){ var ayer = new Date(new Date().getTime() - 86400000); $("histFecha").value = new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(ayer); })();
-  $("histBtn").addEventListener("click", cargarHistorico);
-  $("histFecha").addEventListener("change", cargarHistorico);
-  setTimeout(cargarHistorico, 800);
   (function(){ var hoy = new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date()); $("rgDesde").value = hoy; $("rgHasta").value = hoy; })();
   $("rgXlsx").addEventListener("click", function(){ descargarRango("xlsx"); });
   $("rgCsv").addEventListener("click", function(){ descargarRango("csv"); });
