@@ -20,7 +20,7 @@
     --bg:#f4f2ec; --surface:#fffdf8; --surface2:#ece8dd; --ink:#1c2430; --ink2:#4c5866;
     --line:#d8d2c2; --accent:#b97e10; --accent-ink:#7a5200; --accent-soft:#f7e8c3;
     --ok:#1e7a3c; --ok-soft:#dff2e2; --warn:#a33c00; --warn-soft:#fbe3d3;
-    --danger:#b3261e; --danger-soft:#f9dcd9; --chip:#e8e2d2;
+    --danger:#b3261e; --danger-soft:#f9dcd9; --chip:#e8e2d2; --warn:#b3540a; --warn-soft:#fdf0dd;
     --shadow:0 1px 3px rgba(28,36,48,.10),0 4px 14px rgba(28,36,48,.06);
   }
   @media (prefers-color-scheme: dark){
@@ -28,7 +28,7 @@
       --bg:#14181f; --surface:#1d232e; --surface2:#262e3b; --ink:#eef1f5; --ink2:#a9b4c2;
       --line:#39434f; --accent:#e8a91c; --accent-ink:#f5c95c;
       --accent-soft:#3d3417; --ok:#5cc97e; --ok-soft:#173d24; --warn:#f08c4a; --warn-soft:#452612;
-      --danger:#f08079; --danger-soft:#47201d; --chip:#2b333f;
+      --danger:#f08079; --danger-soft:#47201d; --chip:#2b333f; --warn:#f0a35e; --warn-soft:#4a2f14;
       --shadow:0 1px 3px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);
     }
   }
@@ -72,6 +72,10 @@
   #sosBanner{display:none;margin-top:14px;background:var(--danger-soft);border:1.5px solid var(--danger);color:var(--ink);border-radius:12px;padding:12px 14px;font-weight:600}
   #sosBanner.show{display:block}
   #sosBanner .t{color:var(--danger);font-family:"Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.05em;font-size:1.05rem}
+  #incBanner{display:none;margin-top:14px;background:var(--warn-soft);border:1.5px solid var(--warn);color:var(--ink);border-radius:12px;padding:12px 14px;font-weight:600}
+  #incBanner.show{display:block}
+  #incBanner .t{color:var(--warn);font-family:"Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.05em;font-size:1.05rem}
+  #incBanner .inc-item{margin-top:6px}
 
   /* ---------- Position card ---------- */
   .poscard{margin-top:16px;background:var(--ink);color:#f2ead2;border-radius:14px;padding:16px 18px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
@@ -203,6 +207,7 @@
   </div>
 
   <div id="sosBanner" role="alert"></div>
+  <div id="incBanner" role="alert"></div>
 
   <div class="poscard" id="posCard">
     <div>
@@ -480,7 +485,7 @@ function loadDay(){
       setConn(false, /permission denied/i.test(m) ? "la base aún no da permiso de lectura a esta página" : "reintentando cada 30 s");
     } else setConn(true);
     markSync();
-    renderBoard(); renderPos(); renderSos();
+    renderBoard(); renderPos(); renderSos(); renderIncidencias();
     loadMapPositions();
   });
 }
@@ -674,6 +679,21 @@ function renderSos(){
   b.innerHTML = '<span class="t">⚠ SOS del taxista</span><br>Reportado a las '+esc(horaDe(last.created_at))+
     (last.lat!=null ? ' · <a href="'+esc(mapsLink(last.lat,last.lng))+'" target="_blank" rel="noopener">Ver ubicación en Maps</a>' : '')+
     (last.nota ? '<br>'+esc(last.nota) : '');
+}
+
+function renderIncidencias(){
+  var inc = state.eventos.filter(function(e){ return e.tipo_evento==="INCIDENCIA"; });
+  var b = $("incBanner");
+  if(!inc.length){ b.className=""; b.innerHTML=""; return; }
+  b.className = "show";
+  var html = '<span class="t">\u26A0 Incidencias de trayecto ('+inc.length+')</span>';
+  inc.slice().reverse().forEach(function(e){
+    var detalle = e.nota ? e.nota.replace(/^Incidencia de trayecto:\s*/,"") : "Incidencia";
+    html += '<div class="inc-item">'+esc(horaDe(e.created_at))+' h \u00b7 '+esc(detalle)+
+      (e.lat!=null ? ' \u00b7 <a href="'+esc(mapsLink(e.lat,e.lng))+'" target="_blank" rel="noopener">Ver ubicaci\u00f3n en Maps</a>' : '')+
+      '</div>';
+  });
+  b.innerHTML = html;
 }
 
 function renderPos(){
