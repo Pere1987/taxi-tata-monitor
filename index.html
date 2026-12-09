@@ -786,10 +786,11 @@ function sonar(tipo){
   initAudio(); if(!audioCtx) return;
   if(tipo==="SOS"){ for(var i=0;i<4;i++){ beep(880, i*0.38, 0.22); beep(622, i*0.38+0.19, 0.16); } }
   else if(tipo==="ALERTA_UBICACION"){ beep(520,0,0.18); beep(520,0.28,0.18); beep(784,0.56,0.28); }
+  else if(tipo==="CONEXION"){ beep(659,0,0.16); beep(880,0.18,0.22); beep(1175,0.40,0.30); }
   else { beep(784,0,0.15); beep(784,0.25,0.15); }
 }
 function checarSonidos(){
-  var tipos = { "SOS":1, "INCIDENCIA":1, "ALERTA_UBICACION":1 };
+  var tipos = { "SOS":1, "INCIDENCIA":1, "ALERTA_UBICACION":1, "INICIO":1 };
   var actuales = state.eventos.filter(function(e){ return tipos[e.tipo_evento]; });
   if(seenAlerts === null){ seenAlerts = {}; actuales.forEach(function(e){ seenAlerts[e.id]=1; }); return; }
   var nuevos = actuales.filter(function(e){ return !seenAlerts[e.id]; });
@@ -797,7 +798,8 @@ function checarSonidos(){
   nuevos.forEach(function(e){ seenAlerts[e.id]=1; });
   if(nuevos.some(function(e){ return e.tipo_evento==="SOS"; })) sonar("SOS");
   else if(nuevos.some(function(e){ return e.tipo_evento==="ALERTA_UBICACION"; })) sonar("ALERTA_UBICACION");
-  else sonar("INCIDENCIA");
+  else if(nuevos.some(function(e){ return e.tipo_evento==="INCIDENCIA"; })) sonar("INCIDENCIA");
+  else sonar("CONEXION");
 }
 function renderSos(){
   var sos = state.eventos.filter(function(e){ return e.tipo_evento==="SOS"; });
