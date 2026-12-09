@@ -900,11 +900,24 @@ function verRecorrido(cierreId){
       quitarRuta();
       var durMin = inicio ? Math.round((cierreT - desde) / 60000) : null;
       var kmApp = (c.km != null) ? Number(c.km) : null;
+      var marcas = [];
+      rows.forEach(function(e){
+        var t = new Date(e.created_at).getTime();
+        if(unidadDeEvento(e) !== unidad || e.lat == null || e.lng == null || t < desde || t > cierreT) return;
+        if(e.tipo_evento !== "SUBIO" && e.tipo_evento !== "LLEGO_PLANTA") return;
+        var acc = /Bajó/i.test(e.nota || "") ? "Bajó" : (e.tipo_evento === "LLEGO_PLANTA" ? "Llegada" : "Subió");
+        marcas.push({ lat: Number(e.lat), lng: Number(e.lng), usuario: e.usuario || "PLANTA AUDI", hora: horaDe(e.created_at), acc: acc });
+      });
       function dibujar(linea, esCalles, kmRuta){
         var g = L.layerGroup();
         L.polyline(linea, { color: u.color, weight: 5, opacity: .85 }).addTo(g);
         L.circleMarker(pts[0], { radius: 7, color: "#16a34a", fillColor: "#16a34a", fillOpacity: 1 }).addTo(g).bindPopup("Inicio del recorrido" + (inicio ? " · " + horaDe(inicio.created_at) + " h" : ""));
         L.circleMarker(pts[pts.length - 1], { radius: 7, color: "#dc2626", fillColor: "#dc2626", fillOpacity: 1 }).addTo(g).bindPopup("Cierre del recorrido · " + horaDe(c.created_at) + " h");
+        marcas.forEach(function(mk){
+          L.circleMarker([mk.lat, mk.lng], { radius: 8, color: "#FFD600", weight: 2.5, fillColor: "#00598F", fillOpacity: 1 }).addTo(g)
+            .bindPopup("<b>" + mk.acc + ":</b> " + esc(mk.usuario) + "<br>" + mk.hora + " h")
+            .bindTooltip(mk.usuario, { direction: "top", offset: [0, -10] });
+        });
         g.addTo(state.map); rutaLayer = g;
         state.map.fitBounds(L.latLngBounds(linea).pad(0.12));
         var b = $("rutaOffBtn"); if(b) b.classList.remove("hidden");
