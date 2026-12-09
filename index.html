@@ -370,6 +370,21 @@
     </div>
   </div>
 
+  <h2 class="sec">Historial de incidencias</h2>
+  <p class="sec-note">Cada incidencia que reporta el conductor se guarda en la base con su fecha, hora y ubicación: queda el registro día por día y no se borra. Aquí ves el historial completo.</p>
+  <div class="panel">
+    <div class="bit-scroll">
+      <table class="bit">
+        <thead><tr><th>Fecha</th><th>Hora</th><th>Incidencia</th><th>Unidad</th><th>Ubicación</th></tr></thead>
+        <tbody id="incHistBody"><tr><td colspan="5">Cargando historial…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="toolbar">
+      <button class="btn primary" id="incHistXlsx" type="button">Descargar historial (Excel)</button>
+      <button class="btn" id="incHistCsv" type="button">Descargar historial (CSV)</button>
+    </div>
+  </div>
+
   <footer>
     Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos.
   </footer>
@@ -776,6 +791,50 @@ function renderBoard(){
     });
   });
   board.innerHTML = html || '<div class="card"><div class="empty">Sin recorridos para este día.</div></div>';
+}
+
+
+function fetchIncidenciasHist(){
+  return supaFetch("eventos?select=*&tipo_evento=eq.INCIDENCIA&order=created_at.desc&limit=300");
+}
+var HIST_INC = [];
+function detalleInc(e){
+  var d = String(e.nota||"").replace(/^Incidencia de trayecto:\s*/,"");
+  return d.replace(/·\s*Unidad\s+.*$/,"").trim();
+}
+function unidadInc(e){
+  var m = /Unidad\s+(\S+)\s*\(([^)]+)\)/.exec(String(e.nota||""));
+  return m ? (m[1]+" · "+m[2]) : "—";
+}
+function loadHistInc(){
+  fetchIncidenciasHist().then(function(rows){
+    HIST_INC = rows || [];
+    var tb = $("incHistBody");
+    if(!tb) return;
+    if(!HIST_INC.length){ tb.innerHTML = '<tr><td colspan="5">Todavía no hay incidencias registradas. Cuando el conductor reporte una, quedará guardada aquí.</td></tr>'; return; }
+    tb.innerHTML = HIST_INC.map(function(e){
+      var ubi = (e.lat!=null && e.lng!=null) ? '<a href="https://www.google.com/maps?q='+e.lat+","+e.lng+'" target="_blank" rel="noopener">Ver en Maps</a>' : "—";
+      return '<tr><td>'+esc(fechaLinda(e.fecha||""))+'</td><td>'+esc(horaDe(e.created_at))+' h</td><td>'+esc(detalleInc(e))+'</td><td>'+esc(unidadInc(e))+'</td><td>'+ubi+'</td></tr>';
+    }).join("");
+  }).catch(function(){});
+}
+function descargarHistInc(formato){
+  if(!HIST_INC.length){ alert("Todavía no hay incidencias para descargar."); return; }
+  var aoa = [["Fecha","Hora","Incidencia","Turno","Unidad","Latitud","Longitud","Maps"]];
+  HIST_INC.slice().reverse().forEach(function(e){
+    aoa.push([e.fecha||"", horaDe(e.created_at), detalleInc(e), e.turno||"", unidadInc(e), e.lat!=null?e.lat:"", e.lng!=null?e.lng:"", (e.lat!=null&&e.lng!=null)?("https://www.google.com/maps?q="+e.lat+","+e.lng):""]);
+  });
+  if(formato==="xlsx" && window.XLSX){
+    var ws = XLSX.utils.aoa_to_sheet(aoa); var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Incidencias");
+    XLSX.writeFile(wb, "historial-incidencias-tata.xlsx");
+  } else {
+    var csv = aoa.map(function(r){ return r.map(function(c){ return '"'+String(c).replace(/"/g,'""')+'"'; }).join(","); }).join("\r\n");
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\ufeff"+csv], {type:"text/csv;charset=utf-8"}));
+    a.download = "historial-incidencias-tata.csv"; a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+  }
 }
 
 function loadCierres(){
@@ -1266,7 +1325,7 @@ function subscribeRealtime(){
       .on("postgres_changes", { event:"INSERT", schema:"public", table:"eventos" }, function(payload){
         if(payload && payload.new && payload.new.fecha===state.fecha){ loadDay(); }
         loadMapPositions();
-        loadCierres();
+        loadCierres(); loadHistInc();
       })
       .subscribe();
   }catch(e){ /* el refresco de 30 s cubre el tablero */ }
@@ -1282,8 +1341,8 @@ function entrar(){
   initMap();
   if(!window.L) loadLeafletAlt();
   setTimeout(function(){ if(state.map) state.map.invalidateSize(); }, 900);
-  loadDay(); loadCierres(); subscribeRealtime();
-  setInterval(function(){ loadDay(); loadCierres(); }, 30000);
+  loadDay(); loadCierres(); loadHistInc(); subscribeRealtime();
+  setInterval(function(){ loadDay(); loadCierres(); loadHistInc(); }, 30000);
   setInterval(function(){ renderPos(); renderBoard(); renderMapStatus(); }, 60000); /* frescura «hace X min» */
 }
 $("pinForm").addEventListener("submit", function(e){
@@ -1297,7 +1356,7 @@ $("fechaSel").addEventListener("change", function(){ state.fecha = this.value ||
 $("prevDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha,-1); $("fechaSel").value = state.fecha; loadDay(); });
 $("nextDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha, 1); $("fechaSel").value = state.fecha; loadDay(); });
 $("hoyBtn").addEventListener("click", function(){ state.fecha = todayISO(); $("fechaSel").value = state.fecha; loadDay(); });
-$("refreshBtn").addEventListener("click", function(){ loadDay(); loadCierres(); });
+$("refreshBtn").addEventListener("click", function(){ loadDay(); loadCierres(); loadHistInc(); });
 $("csvBtn").addEventListener("click", cargarCSV);
 $("csvEjemplo").addEventListener("click", function(){
   var f = FALLBACK_PROG.slice(0,3);
@@ -1508,6 +1567,8 @@ $("asigGen").addEventListener("click", function(){
     showMsg($("asigMsg"), "Avisos generados para "+usuarios.length+" usuario(s) del turno "+turno+" del "+fechaLinda(fecha)+".", true);
   });
 });
+$("incHistXlsx").addEventListener("click", function(){ descargarHistInc("xlsx"); });
+$("incHistCsv").addEventListener("click", function(){ descargarHistInc("csv"); });
 $("asigCopiar").addEventListener("click", function(){
   if(!asigTextoTodos){ showMsg($("asigMsg"), "Primero genera los avisos.", false); return; }
   copiarTexto(asigTextoTodos, $("asigMsg"), "Todos los avisos copiados.");
