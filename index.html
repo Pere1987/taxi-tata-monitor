@@ -1077,6 +1077,10 @@ function revisarCambioDia(){
   $("rgMsg").textContent = "";
   $("histFecha").value = fechaMenosDias(1);
   $("histBoard").innerHTML = ""; $("histResumen").textContent = "";
+  seenAlerts = null;
+  $("sosBanner").innerHTML = ""; $("incBanner").innerHTML = "";
+  var ab = $("alertBanner"); if(ab) ab.innerHTML = "";
+  if(state.fecha === fechaMenosDias(1)){ state.fecha = hoy; $("fechaSel").value = hoy; loadDay(); }
 }
 
 /* ===== Reporte completo del rango: VIAJES + INCIDENCIAS ===== */
@@ -1789,7 +1793,7 @@ $("pinForm").addEventListener("submit", function(e){
 });
 try{ if(sessionStorage.getItem("tata_pin")==="1"){ entrar(); } }catch(err){}
 
-$("fechaSel").addEventListener("change", function(){ state.fecha = this.value || todayISO(); loadDay(); });
+$("fechaSel").addEventListener("change", function(){ state.fecha = this.value || todayISO(); seenAlerts = null; $("sosBanner").innerHTML = ""; $("incBanner").innerHTML = ""; var ab = $("alertBanner"); if(ab) ab.innerHTML = ""; loadDay(); });
 $("prevDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha,-1); $("fechaSel").value = state.fecha; loadDay(); });
 $("nextDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha, 1); $("fechaSel").value = state.fecha; loadDay(); });
 $("hoyBtn").addEventListener("click", function(){ state.fecha = todayISO(); $("fechaSel").value = state.fecha; loadDay(); });
