@@ -76,6 +76,10 @@
   #incBanner.show{display:block}
   #incBanner .t{color:var(--warn);font-family:"Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.05em;font-size:1.05rem}
   #incBanner .inc-item{margin-top:6px}
+  #alertBanner{display:none;margin-top:14px;background:var(--danger-soft);border:1.5px solid var(--danger);color:var(--ink);border-radius:12px;padding:12px 14px;font-weight:600}
+  #alertBanner.show{display:block}
+  #alertBanner .t{color:var(--danger);font-family:"Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.05em;font-size:1.05rem}
+  #alertBanner .inc-item{margin-top:6px}
 
   /* ---------- Position card ---------- */
   .poscard{margin-top:16px;background:var(--ink);color:#f2ead2;border-radius:14px;padding:16px 18px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
@@ -219,6 +223,7 @@
 
   <div id="sosBanner" role="alert"></div>
   <div id="incBanner" role="alert"></div>
+  <div id="alertBanner" role="alert"></div>
 
   <div class="poscard" id="posCard">
     <div>
@@ -511,7 +516,7 @@ function loadDay(){
       setConn(false, /permission denied/i.test(m) ? "la base aún no da permiso de lectura a esta página" : "reintentando cada 30 s");
     } else setConn(true);
     markSync();
-    renderBoard(); renderPos(); renderSos(); renderIncidencias();
+    renderBoard(); renderPos(); renderSos(); renderIncidencias(); renderAlertasUbic();
     loadMapPositions();
   });
 }
@@ -707,6 +712,19 @@ function renderSos(){
     (last.nota ? '<br>'+esc(last.nota) : '');
 }
 
+function renderAlertasUbic(){
+  var al = state.eventos.filter(function(e){ return e.tipo_evento==="ALERTA_UBICACION"; });
+  var b = $("alertBanner");
+  if(!al.length){ b.className=""; b.innerHTML=""; return; }
+  b.className = "show";
+  var html = '<span class="t">\uD83D\uDEA8 Alertas de ubicación ('+al.length+')</span>';
+  al.slice().reverse().forEach(function(e){
+    html += '<div class="inc-item">'+esc(horaDe(e.created_at))+' h \u00b7 '+esc(e.nota||"Alerta de ubicación")+
+      (e.lat!=null ? ' \u00b7 <a href="'+esc(mapsLink(e.lat,e.lng))+'" target="_blank" rel="noopener">Ver ubicación en Maps</a>' : '')+
+      '</div>';
+  });
+  b.innerHTML = html;
+}
 function renderIncidencias(){
   var inc = state.eventos.filter(function(e){ return e.tipo_evento==="INCIDENCIA"; });
   var b = $("incBanner");
