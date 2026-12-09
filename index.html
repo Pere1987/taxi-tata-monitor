@@ -539,7 +539,7 @@ function setConn(ok, nota){
 }
 function markSync(){
   state.lastSync = new Date();
-  $("lastSync").textContent = "Última actualización: "+horaDe(state.lastSync.toISOString())+" h";
+  $("lastSync").textContent = "Última actualización: "+new Intl.DateTimeFormat("es-MX",{timeZone:TZ,hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(state.lastSync)+" h";
 }
 
 function loadDay(){
@@ -1842,7 +1842,7 @@ $("fechaSel").addEventListener("change", function(){ state.fecha = this.value ||
 $("prevDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha,-1); $("fechaSel").value = state.fecha; loadDay(); });
 $("nextDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha, 1); $("fechaSel").value = state.fecha; loadDay(); });
 $("hoyBtn").addEventListener("click", function(){ state.fecha = todayISO(); $("fechaSel").value = state.fecha; loadDay(); });
-$("refreshBtn").addEventListener("click", function(){ loadDay(); loadCierres(); loadHistInc(); });
+$("refreshBtn").addEventListener("click", function(){ var b=this; b.disabled=true; b.textContent="↻ Actualizando…"; loadDay(); loadCierres(); loadHistInc(); setTimeout(function(){ b.disabled=false; b.textContent="↻ Actualizar ahora"; },1500); });
   (function(){ var hoy = new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date()); $("rgDesde").value = hoy; $("rgHasta").value = hoy; })();
   $("rgXlsx").addEventListener("click", function(){ descargarRango("xlsx"); });
   $("rgCsv").addEventListener("click", function(){ descargarRango("csv"); });
