@@ -242,11 +242,7 @@
   <div class="btnrow"><button class="btn hidden" id="rutaOffBtn" type="button" onclick="quitarRuta()">Quitar ruta del mapa</button></div>
   <p class="sec-note hidden" id="rutaInfo" style="font-size:1rem"></p>
   <div class="mapstatus" id="mapStatus"></div>
-  <h3 style="margin:20px 0 4px">Tráfico y accidentes en la zona</h3>
-  <p class="sec-note">El mapa de OpenStreetMap no trae tráfico en vivo. Aquí tienes el mapa de <b>Waze en vivo</b>: flujo vehicular por colores y reportes de accidentes, cierres y peligros entre Puebla y Planta Audi.</p>
-  <div class="panel" style="padding:8px">
-    <iframe title="Tráfico en vivo Waze" src="https://embed.waze.com/iframe?zoom=11&lat=19.105&lon=-98.010" style="width:100%;height:360px;border:0;border-radius:10px;display:block" loading="lazy"></iframe>
-  </div>
+  <p class="sec-note" style="margin-top:14px">🚦 <b>Tráfico en vivo (TomTom) sobre este mismo mapa:</b> las vialidades se pintan por flujo (verde libre · amarillo lento · rojo congestionado) y aparecen los íconos de accidentes, cierres y peligros. Enciende o apaga cada capa con el botón de capas (esquina superior derecha del mapa).</p>
 
   <h2 class="sec">Tablero</h2>
   <p class="sec-note" id="boardNote">Paradas programadas del día contra la hora real en que cada usuario subió o bajó, según lo que reporta la app del taxista.</p>
@@ -707,6 +703,11 @@ function initMap(){
   el.innerHTML = "";
   state.map = L.map("liveMap").setView([19.13, -97.99], 10); /* entre Puebla y Planta Audi */
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(state.map);
+  var TTKEY = "FcW5vPpgk2ftNGeilnGsjHiJHAKjSG0F";
+  var capaFlujo = L.tileLayer("https://api.tomtom.com/traffic/map/4/tile/flow/absolute/{z}/{x}/{y}.png?key=" + TTKEY, { maxZoom: 19, opacity: 0.85, attribution: "Tráfico © TomTom" });
+  var capaInc = L.tileLayer("https://api.tomtom.com/traffic/map/4/tile/incidents/s3/{z}/{x}/{y}.png?key=" + TTKEY, { maxZoom: 19, attribution: "Incidentes © TomTom" });
+  capaFlujo.addTo(state.map); capaInc.addTo(state.map);
+  L.control.layers(null, { "🚦 Tráfico (flujo)": capaFlujo, "⚠️ Accidentes e incidentes": capaInc }, { collapsed: false }).addTo(state.map);
   var plantaIcon = L.divIcon({ className: "planta-wrap", html: '<div class="planta-pin">AUDI</div>', iconSize: [44,22], iconAnchor: [22,11] });
   L.marker([PLANTA.lat, PLANTA.lng], { icon: plantaIcon }).addTo(state.map)
     .bindPopup('<div class="pop"><div class="pop-t">Planta Audi</div><div>Destino de los recorridos.</div><div style="margin-top:6px"><a href="'+esc(mapsLink(PLANTA.lat, PLANTA.lng))+'" target="_blank" rel="noopener">Abrir en Google Maps</a></div></div>');
