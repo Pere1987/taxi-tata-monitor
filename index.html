@@ -348,6 +348,29 @@
     <div class="msg" id="condMsg"></div>
   </div>
 
+  <h2 class="sec">Avisos al conductor</h2>
+  <p class="sec-note">El aviso se sobrepone en la pantalla de la app del conductor durante los segundos que elijas. Llega en cuanto la app lo consulta (cada 25 segundos y al abrirla).</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0;align-items:center">
+      <select id="avCond" aria-label="Conductor"></select>
+      <label style="display:flex;gap:6px;align-items:center">Duración (seg)
+        <input type="number" id="avSeg" value="12" min="5" max="60" style="width:76px" />
+      </label>
+    </div>
+    <div class="btnrow">
+      <button class="btn small" data-av-preset="Sal 10 minutos antes de tu primer servicio.">Sal 10 min antes</button>
+      <button class="btn small" data-av-preset="Llámame en cuanto puedas.">Llámame</button>
+      <button class="btn small" data-av-preset="Hay un cambio en tu recorrido: revisa tu app.">Cambio de recorrido</button>
+      <button class="btn small" data-av-preset="Recuerda cerrar tu recorrido al terminar.">Cierra tu recorrido</button>
+    </div>
+    <textarea id="avTexto" rows="3" placeholder="Escribe el aviso para el conductor…" style="width:100%"></textarea>
+    <div class="btnrow">
+      <button class="btn primary" id="avEnviar">Enviar aviso al conductor</button>
+    </div>
+    <div class="msg" id="avMsg"></div>
+    <div id="avEnviados"></div>
+  </div>
+
   <h2 class="sec">Avisar asignaciones</h2>
   <p class="sec-note">Elige un día y un turno: genera el aviso personal de cada usuario con parada en ese turno (su hora de entrada y de salida según su rol) con botón de WhatsApp listo para enviar.</p>
   <div class="panel">
@@ -517,7 +540,7 @@ function loadDay(){
       setConn(false, /permission denied/i.test(m) ? "la base aún no da permiso de lectura a esta página" : "reintentando cada 30 s");
     } else setConn(true);
     markSync();
-    renderBoard(); renderPos(); renderSos(); renderIncidencias(); renderAlertasUbic(); checarSonidos();
+    renderBoard(); renderPos(); renderSos(); renderIncidencias(); renderAlertasUbic(); checarSonidos(); renderAvEnviados();
     loadMapPositions();
   });
 }
@@ -1500,6 +1523,7 @@ function renderConductores(){
     html += '</div>';
   });
   box.innerHTML = html;
+  poblarAvCond();
   condCache.forEach(function(c){
     $("cond_act_"+c.id).addEventListener("change", function(){
       guardarConductor(c.id, { activo: this.checked }, "activo");
@@ -1562,6 +1586,53 @@ $("condAlta").addEventListener("click", function(){
     });
 });
 cargarConductores();
+
+/* ================= Avisos al conductor (overlay en su app) ================= */
+function poblarAvCond(){
+  var sel = $("avCond");
+  var prev = sel.value;
+  sel.innerHTML = "";
+  condCache.filter(function(c){ return c.activo; }).forEach(function(c){
+    var o = document.createElement("option");
+    o.value = c.placas; o.textContent = c.nombre + " · " + c.placas;
+    sel.appendChild(o);
+  });
+  if(prev) sel.value = prev;
+  if(!sel.options.length) sel.innerHTML = '<option value="">Sin conductores activos</option>';
+}
+document.querySelectorAll("[data-av-preset]").forEach(function(b){
+  b.addEventListener("click", function(){ $("avTexto").value = this.getAttribute("data-av-preset"); });
+});
+$("avEnviar").addEventListener("click", function(){
+  var placas = $("avCond").value;
+  var texto = $("avTexto").value.trim();
+  var seg = parseInt($("avSeg").value, 10) || 12;
+  if(seg < 5) seg = 5; if(seg > 60) seg = 60;
+  if(!placas){ showMsg($("avMsg"), "No hay conductor seleccionado.", false); return; }
+  if(!texto){ showMsg($("avMsg"), "Escribe el aviso primero.", false); return; }
+  var btn = this; btn.disabled = true; btn.textContent = "Enviando…";
+  supaFetch("eventos", { method:"POST", headers:{ "Prefer":"return=minimal" }, body: JSON.stringify({
+    fecha: todayISO(), turno: "", tipo_evento: "AVISO_CONDUCTOR", usuario: placas,
+    lat: null, lng: null, km: null, nota: JSON.stringify({ msg: texto, seg: seg })
+  }) }).then(function(){
+    btn.disabled = false; btn.textContent = "Enviar aviso al conductor";
+    showMsg($("avMsg"), "Aviso enviado: se sobrepondrá en la app de " + placas + " por " + seg + " segundos.", true);
+    $("avTexto").value = "";
+    loadDay();
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = "Enviar aviso al conductor";
+    showMsg($("avMsg"), "No se pudo enviar: " + e.message, false);
+  });
+});
+function renderAvEnviados(){
+  var box = $("avEnviados");
+  var avs = state.eventos.filter(function(e){ return e.tipo_evento==="AVISO_CONDUCTOR"; });
+  if(!avs.length){ box.innerHTML = ""; return; }
+  box.innerHTML = '<div style="margin-top:10px;font-weight:700">Avisos enviados este día</div>' + avs.slice().reverse().map(function(e){
+    var msg = e.nota || ""; try{ msg = JSON.parse(msg).msg || msg; }catch(x){}
+    return '<div class="rline" style="margin-top:4px"><span>' + esc(horaDe(e.created_at)) + ' h · ' + esc(e.usuario||"") + '</span><span>' + esc(msg) + '</span></div>';
+  }).join("");
+}
 
 /* ================= Avisar asignaciones ================= */
 $("asigFecha").value = todayISO();
