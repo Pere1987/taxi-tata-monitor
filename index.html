@@ -218,6 +218,7 @@
         <button class="btn small" id="hoyBtn">Hoy</button>
       </div>
       <button class="btn small" id="refreshBtn">↻ Actualizar ahora</button>
+      <button class="btn small" id="soundBtn">🔊 Sonido activado</button>
     </div>
   </div>
 
@@ -516,7 +517,7 @@ function loadDay(){
       setConn(false, /permission denied/i.test(m) ? "la base aún no da permiso de lectura a esta página" : "reintentando cada 30 s");
     } else setConn(true);
     markSync();
-    renderBoard(); renderPos(); renderSos(); renderIncidencias(); renderAlertasUbic();
+    renderBoard(); renderPos(); renderSos(); renderIncidencias(); renderAlertasUbic(); checarSonidos();
     loadMapPositions();
   });
 }
@@ -701,6 +702,41 @@ function renderMap(){
   }
 }
 
+var audioCtx = null, sonidoOn = true, seenAlerts = null;
+function initAudio(){
+  if(!audioCtx){ try{ audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
+  if(audioCtx && audioCtx.state==="suspended"){ audioCtx.resume(); }
+}
+document.addEventListener("pointerdown", initAudio);
+function beep(freq, t0, dur){
+  if(!audioCtx || !sonidoOn) return;
+  var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = "sine"; o.frequency.value = freq;
+  var t = audioCtx.currentTime + t0;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.25, t+0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(t); o.stop(t+dur+0.05);
+}
+function sonar(tipo){
+  if(!sonidoOn) return;
+  initAudio(); if(!audioCtx) return;
+  if(tipo==="SOS"){ for(var i=0;i<4;i++){ beep(880, i*0.38, 0.22); beep(622, i*0.38+0.19, 0.16); } }
+  else if(tipo==="ALERTA_UBICACION"){ beep(520,0,0.18); beep(520,0.28,0.18); beep(784,0.56,0.28); }
+  else { beep(784,0,0.15); beep(784,0.25,0.15); }
+}
+function checarSonidos(){
+  var tipos = { "SOS":1, "INCIDENCIA":1, "ALERTA_UBICACION":1 };
+  var actuales = state.eventos.filter(function(e){ return tipos[e.tipo_evento]; });
+  if(seenAlerts === null){ seenAlerts = {}; actuales.forEach(function(e){ seenAlerts[e.id]=1; }); return; }
+  var nuevos = actuales.filter(function(e){ return !seenAlerts[e.id]; });
+  if(!nuevos.length) return;
+  nuevos.forEach(function(e){ seenAlerts[e.id]=1; });
+  if(nuevos.some(function(e){ return e.tipo_evento==="SOS"; })) sonar("SOS");
+  else if(nuevos.some(function(e){ return e.tipo_evento==="ALERTA_UBICACION"; })) sonar("ALERTA_UBICACION");
+  else sonar("INCIDENCIA");
+}
 function renderSos(){
   var sos = state.eventos.filter(function(e){ return e.tipo_evento==="SOS"; });
   var b = $("sosBanner");
@@ -1375,6 +1411,7 @@ $("prevDay").addEventListener("click", function(){ state.fecha = shiftISO(state.
 $("nextDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha, 1); $("fechaSel").value = state.fecha; loadDay(); });
 $("hoyBtn").addEventListener("click", function(){ state.fecha = todayISO(); $("fechaSel").value = state.fecha; loadDay(); });
 $("refreshBtn").addEventListener("click", function(){ loadDay(); loadCierres(); loadHistInc(); });
+$("soundBtn").addEventListener("click", function(){ sonidoOn = !sonidoOn; this.textContent = sonidoOn ? "🔊 Sonido activado" : "🔇 Sonido silenciado"; if(sonidoOn){ initAudio(); sonar("INCIDENCIA"); } });
 $("csvBtn").addEventListener("click", cargarCSV);
 $("csvEjemplo").addEventListener("click", function(){
   var f = FALLBACK_PROG.slice(0,3);
