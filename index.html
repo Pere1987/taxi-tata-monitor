@@ -101,6 +101,8 @@
   .unit-pin{position:absolute;left:0;bottom:0;width:46px;height:46px;border-radius:50%;background:#1c2430;border:3px solid var(--ring);box-shadow:0 0 0 6px var(--halo),0 3px 10px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}
   .unit-label{position:absolute;top:0;right:0;background:#fef08a;border:1px solid #a16207;color:#1c2430;font-family:"Barlow Semi Condensed",sans-serif;font-weight:700;font-size:.78rem;letter-spacing:.03em;padding:1px 6px;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.25);white-space:nowrap;text-align:center;line-height:1.15}
   .unit-ap{font-size:.68rem;font-weight:600;letter-spacing:.04em}
+  .map-wm{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);z-index:650;pointer-events:none;font-family:"Barlow Semi Condensed",sans-serif;font-weight:800;letter-spacing:.22em;font-size:1.05rem;color:rgba(0,89,143,.40);text-shadow:0 1px 0 rgba(255,255,255,.65);white-space:nowrap}
+  .map-wm span{color:rgba(214,164,0,.55)}
   .planta-pin{background:#1c2430;color:#f5c95c;font-family:"Barlow Semi Condensed",sans-serif;font-weight:700;font-size:.72rem;letter-spacing:.08em;text-align:center;padding:3px 0;border-radius:4px;border:1.5px solid #f5c95c;box-shadow:0 1px 5px rgba(0,0,0,.3)}
   .pop{font-size:.92rem;line-height:1.5;min-width:190px}
   .pop .pop-t{font-family:"Barlow Condensed",sans-serif;font-size:1.1rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;margin-bottom:2px}
@@ -703,6 +705,7 @@ function initMap(){
   var el = $("liveMap"); if(!el) return;
   el.innerHTML = "";
   state.map = L.map("liveMap").setView([19.13, -97.99], 10); /* entre Puebla y Planta Audi */
+  var wm = L.DomUtil.create("div", "map-wm", el); wm.innerHTML = "JHPH <span>SETTEPI</span>";
   var TTKEY = "FcW5vPpgk2ftNGeilnGsjHiJHAKjSG0F";
   var baseLimpio = L.tileLayer("https://api.tomtom.com/map/1/tile/basic/main/{z}/{x}/{y}.png?key=" + TTKEY, { maxZoom: 19, attribution: "Mapa \u00A9 TomTom" }).addTo(state.map);
   var baseClasico = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" });
