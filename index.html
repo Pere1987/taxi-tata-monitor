@@ -703,9 +703,9 @@ function initMap(){
   var el = $("liveMap"); if(!el) return;
   el.innerHTML = "";
   state.map = L.map("liveMap").setView([19.13, -97.99], 10); /* entre Puebla y Planta Audi */
-  var baseLimpio = L.tileLayer("https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", { maxZoom: 20, attribution: "&copy; OpenStreetMap &copy; CARTO" }).addTo(state.map);
-  var baseClasico = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" });
   var TTKEY = "FcW5vPpgk2ftNGeilnGsjHiJHAKjSG0F";
+  var baseLimpio = L.tileLayer("https://api.tomtom.com/map/1/tile/basic/main/{z}/{x}/{y}.png?key=" + TTKEY, { maxZoom: 19, attribution: "Mapa \u00A9 TomTom" }).addTo(state.map);
+  var baseClasico = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" });
   var capaFlujo = L.tileLayer("https://api.tomtom.com/traffic/map/4/tile/flow/relative-delay/{z}/{x}/{y}.png?key=" + TTKEY, { maxZoom: 19, opacity: 0.85, attribution: "Tráfico © TomTom" });
   var capaInc = L.tileLayer("https://api.tomtom.com/traffic/map/4/tile/incidents/s0/{z}/{x}/{y}.png?key=" + TTKEY, { maxZoom: 19, attribution: "Incidentes © TomTom" });
   capaFlujo.addTo(state.map); capaInc.addTo(state.map);
