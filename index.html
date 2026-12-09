@@ -425,6 +425,14 @@
       <button class="btn primary" id="incHistXlsx" type="button">Descargar historial (Excel)</button>
       <button class="btn" id="incHistCsv" type="button">Descargar historial (CSV)</button>
     </div>
+    <div class="btnrow" style="align-items:center">
+      <span class="s"><b>Descarga por fechas</b> (incidencias y alertas, de 1 día a 1 mes):</span>
+      <input type="date" id="rgDesde">
+      <input type="date" id="rgHasta">
+      <button class="btn primary" id="rgXlsx" type="button">Descargar rango (Excel)</button>
+      <button class="btn" id="rgCsv" type="button">Descargar rango (CSV)</button>
+      <span class="s" id="rgMsg"></span>
+    </div>
   </div>
 
   <footer>
@@ -968,6 +976,48 @@ function cargarHistorico(){
       $("histResumen").textContent = fechaLinda(f) + " · " + r.hechas + " de " + r.total + " paradas reportadas · " + kmDia.toFixed(1) + " km cerrados en el día";
     })
     .catch(function(){ $("histResumen").textContent = "No se pudo cargar (revisa la conexión)."; });
+}
+
+/* ===== Descarga por rango de fechas (1 día a 1 mes): incidencias + alertas ===== */
+function descargarRango(formato){
+  var d = $("rgDesde").value, h = $("rgHasta").value;
+  var msg = $("rgMsg");
+  if(!d || !h){ alert("Elige la fecha de inicio y la de fin."); return; }
+  var dd = new Date(d + "T12:00:00"), hh = new Date(h + "T12:00:00");
+  if(hh < dd){ alert("La fecha final no puede ser anterior a la inicial."); return; }
+  var dias = Math.round((hh - dd) / 86400000) + 1;
+  if(dias > 31){ alert("El rango máximo es de 1 mes (31 días). Ajusta las fechas."); return; }
+  msg.textContent = "Generando…";
+  supaFetch("eventos?select=*&tipo_evento=in.(INCIDENCIA,ALERTA_UBICACION)&fecha=gte." + d + "&fecha=lte." + h + "&order=created_at.asc&limit=5000")
+    .then(function(rows){
+      rows = rows || [];
+      if(!rows.length){ msg.textContent = "Sin incidencias ni alertas en ese rango."; return; }
+      var aoa = [["Fecha","Hora","Tipo","Detalle","Unidad","Ubicación (Maps)"]];
+      rows.forEach(function(e){
+        var det = String(e.nota || "").replace(/^Incidencia de trayecto:\s*/, "");
+        var und = ((String(e.nota || "").match(/Unidad\s+(\S+)\s*\(([^)]+)\)/) || [])[0]) || esc2Unidad(e);
+        aoa.push([ fechaLinda(e.fecha || ""), horaDe(e.created_at), e.tipo_evento === "ALERTA_UBICACION" ? "ALERTA DE UBICACIÓN" : "INCIDENCIA", det, und, (e.lat != null && e.lng != null) ? mapsLink(e.lat, e.lng) : "" ]);
+      });
+      var nombre = "historico-incidencias-" + d + "-a-" + h;
+      if(formato === "xlsx" && window.XLSX){
+        var ws = XLSX.utils.aoa_to_sheet(aoa); var wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Histórico");
+        XLSX.writeFile(wb, nombre + ".xlsx");
+      } else {
+        var csv = aoa.map(function(r){ return r.map(function(c){ return '"' + String(c).replace(/"/g, '""') + '"'; }).join(","); }).join("\r\n");
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+        a.download = nombre + ".csv"; a.click();
+        setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+      }
+      msg.textContent = rows.length + " registros descargados (" + dias + (dias === 1 ? " día" : " días") + ").";
+    })
+    .catch(function(){ msg.textContent = "No se pudo generar (revisa la conexión)."; });
+}
+function esc2Unidad(e){
+  var u = unidadDeEvento(e);
+  var x = UNIDADES.filter(function(y){ return y.id === u; })[0];
+  return x ? ("Unidad " + x.placas + " (" + x.conductor + ")") : "";
 }
 
 function renderPos(){
@@ -1608,6 +1658,9 @@ $("hoyBtn").addEventListener("click", function(){ state.fecha = todayISO(); $("f
 $("refreshBtn").addEventListener("click", function(){ loadDay(); loadCierres(); loadHistInc(); });
   (function(){ var ayer = new Date(new Date().getTime() - 86400000); $("histFecha").value = new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(ayer); })();
   $("histBtn").addEventListener("click", cargarHistorico);
+  (function(){ var hoy = new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date()); $("rgDesde").value = hoy; $("rgHasta").value = hoy; })();
+  $("rgXlsx").addEventListener("click", function(){ descargarRango("xlsx"); });
+  $("rgCsv").addEventListener("click", function(){ descargarRango("csv"); });
 $("soundBtn").addEventListener("click", function(){ sonidoOn = !sonidoOn; this.textContent = sonidoOn ? "🔊 Sonido activado" : "🔇 Sonido silenciado"; if(sonidoOn){ initAudio(); sonar("INCIDENCIA"); } });
 $("csvBtn").addEventListener("click", cargarCSV);
 $("csvEjemplo").addEventListener("click", function(){
