@@ -448,6 +448,7 @@
 var SUPA_URL = "https://chbvnilcncarxzultyxr.supabase.co";
 var SUPA_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNoYnZuaWxjbmNhcnh6dWx0eXhyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NTI3MjQsImV4cCI6MjExMjIyODcyNH0.gaWlERFyJW5VDmix8mv0Fz5mX0RgtdNy1glIjpDlkKM";
 var PIN_OK = "1987";
+var PIN_MON = "2027"; /* vista espejo de monitoreo */
 var TZ = "America/Mexico_City";
 var TURNOS = ["06:00-14:00","14:00-22:00","22:00-06:00"];
 var UNIDADES = [
@@ -723,7 +724,7 @@ function renderMapStatus(){
     return '<div class="unitrow"><span class="swatch" style="border:3px solid '+u.color+';box-shadow:0 0 0 3px '+u.halo+'"></span>'+
       '<span class="who"><span class="t">'+esc(u.tipo)+' '+esc(u.placas)+'</span><br><span class="t" style="font-size:.95rem">'+esc(u.apellido||'')+'</span><br><span class="s">'+s+'</span></span>'+
       (ev ? '<a href="'+esc(mapsLink(ev.lat, ev.lng))+'" target="_blank" rel="noopener">Ver en Maps</a>' : '')+
-      (recorridoAbierto(u.id) ? '<button class="btn" type="button" style="margin-left:8px" onclick="cerrarRecorridoUnidad(\''+u.id+'\')">Cerrar recorrido</button>' : '')+
+      (recorridoAbierto(u.id) && !window.MONITOREO ? '<button class="btn" type="button" style="margin-left:8px" onclick="cerrarRecorridoUnidad(\''+u.id+'\')">Cerrar recorrido</button>' : '')+
       '</div>';
   }).join("");
 }
@@ -1784,7 +1785,33 @@ function subscribeRealtime(){
 }
 
 /* ================= Arranque / PIN ================= */
+function ocultarSeccion(t){
+  document.querySelectorAll("h2.sec").forEach(function(h){
+    if(h.textContent.trim()===t){
+      var el=h;
+      while(el && el.tagName!=="FOOTER"){
+        var nx=el.nextElementSibling;
+        el.style.display="none";
+        if(!nx || nx.tagName==="H2") break;
+        el=nx;
+      }
+    }
+  });
+}
+function aplicarModoMonitoreo(){
+  ["Descargar PDF","Rol por usuario","Concentrado de la semana","Cargar programación","Conductores y turnos","Avisar asignaciones","Bitácoras de cierre"].forEach(ocultarSeccion);
+  ["incHistXlsx","incHistCsv","rgXlsx","rgCsv","repXlsx","repCsv","rgDesde","rgHasta","rgMsg","repMsg"].forEach(function(id){
+    var el=$(id); if(!el) return;
+    var p = el.closest ? (el.closest(".toolbar") || el.closest(".btnrow")) : null;
+    if(p) p.style.display="none"; else el.style.display="none";
+  });
+  var d=document.createElement("div");
+  d.className="sec-note";
+  d.innerHTML="<b>Vista de monitoreo:</b> ubicación en el mapa, paradas del día, incidencias y avisos al conductor y al turno.";
+  var app=$("app"); if(app && app.children.length>1) app.insertBefore(d, app.children[1]); else if(app) app.appendChild(d);
+}
 function entrar(){
+  if(window.MONITOREO) aplicarModoMonitoreo();
   $("gate").classList.add("hidden");
   $("app").classList.remove("hidden");
   state.fecha = todayISO();
@@ -1800,10 +1827,12 @@ function entrar(){
 }
 $("pinForm").addEventListener("submit", function(e){
   e.preventDefault();
-  if($("pinInput").value.trim()===PIN_OK){ try{ sessionStorage.setItem("tata_pin","1"); }catch(err){} entrar(); }
+  var v=$("pinInput").value.trim();
+  if(v===PIN_OK){ try{ sessionStorage.setItem("tata_pin","1"); }catch(err){} entrar(); }
+  else if(v===PIN_MON){ window.MONITOREO=true; try{ sessionStorage.setItem("tata_pin","m"); }catch(err){} entrar(); }
   else { $("pinErr").textContent = "PIN incorrecto. Inténtalo de nuevo."; $("pinInput").value=""; }
 });
-try{ if(sessionStorage.getItem("tata_pin")==="1"){ entrar(); } }catch(err){}
+try{ var sp=sessionStorage.getItem("tata_pin"); if(sp==="1"){ entrar(); } else if(sp==="m"){ window.MONITOREO=true; entrar(); } }catch(err){}
 
 $("fechaSel").addEventListener("change", function(){ state.fecha = this.value || todayISO(); if($("bitFecha")) $("bitFecha").value = state.fecha; loadCierres(); seenAlerts = null; $("sosBanner").innerHTML = ""; $("incBanner").innerHTML = ""; var ab = $("alertBanner"); if(ab) ab.innerHTML = ""; loadDay(); });
 $("prevDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha,-1); $("fechaSel").value = state.fecha; loadDay(); });
