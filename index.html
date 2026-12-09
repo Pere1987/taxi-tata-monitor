@@ -393,12 +393,16 @@
   </div>
 
   <h2 class="sec">Bitácoras de cierre</h2>
-  <p class="sec-note">Cada recorrido que el taxista cierra en su app deja aquí su registro con los kilómetros reales.</p>
+  <p class="sec-note">Cada recorrido que el taxista cierra en su app deja aquí su registro con los kilómetros reales y la duración. Se muestra por día: usa el calendario para consultar otra fecha.</p>
   <div class="panel">
+    <div class="btnrow" style="margin-top:0;align-items:center">
+      <label class="s" for="bitFecha">Día:</label>
+      <input type="date" id="bitFecha">
+    </div>
     <div class="bit-scroll">
       <table class="bit">
-        <thead><tr><th>Fecha</th><th>Turno</th><th>Recorrido</th><th>Km totales</th><th>Hora de cierre</th><th>Mapa</th></tr></thead>
-        <tbody id="bitBody"><tr><td colspan="6">Cargando bitácoras…</td></tr></tbody>
+        <thead><tr><th>Fecha</th><th>Turno</th><th>Recorrido</th><th>Km totales</th><th>Duración</th><th>Inicio → cierre</th><th>Mapa</th></tr></thead>
+        <tbody id="bitBody"><tr><td colspan="7">Cargando bitácoras…</td></tr></tbody>
       </table>
     </div>
   </div>
@@ -1248,19 +1252,36 @@ function descargarHistInc(formato){
   }
 }
 
+function fmtDur(ms){
+  if(ms == null || ms < 0) return "—";
+  var min = Math.round(ms / 60000);
+  if(min < 60) return min + " min";
+  return Math.floor(min / 60) + " h " + (min % 60 ? (min % 60) + " min" : "");
+}
 function loadCierres(){
-  fetchCierres().then(function(rows){
+  var f = ($("bitFecha") && $("bitFecha").value) || todayISO();
+  supaFetch("eventos?select=*&fecha=eq." + encodeURIComponent(f) + "&tipo_evento=in.(CIERRE,INICIO)&order=created_at.asc&limit=300").then(function(rows){
     var tb = $("bitBody");
-    state.cierresRows = rows;
-    if(!rows || !rows.length){ tb.innerHTML = '<tr><td colspan="6">Todavía no hay cierres registrados. Cuando Carlos cierre un recorrido en su app, aparecerá aquí con sus km reales.</td></tr>'; return; }
-    tb.innerHTML = rows.map(function(e){
-      /* El recorrido (ENTRADA/SALIDA) puede venir en la nota del cierre; si no, se deja el tipo de evento. */
-      var rec = "—";
+    rows = rows || [];
+    var inicios = {};
+    rows.forEach(function(e){
+      if(e.tipo_evento !== "INICIO" || !e.nota) return;
+      var mt = String(e.nota).match(/ENTRADA|SALIDA/i), mu = String(e.nota).match(/Unidad\s+(\S+)/);
+      if(mt) inicios[(e.turno || "") + "|" + mt[0].toUpperCase() + "|" + (mu ? mu[1] : "")] = e;
+    });
+    var cierres = rows.filter(function(e){ return e.tipo_evento === "CIERRE"; });
+    state.cierresRows = cierres;
+    if(!cierres.length){ tb.innerHTML = '<tr><td colspan="7">No hay cierres registrados el ' + esc(fechaLinda(f)) + '. Elige otro día en el calendario si buscas otra fecha.</td></tr>'; return; }
+    tb.innerHTML = cierres.map(function(e){
+      var rec = "—", mu2 = e.nota ? String(e.nota).match(/Unidad\s+(\S+)/) : null;
       if(e.nota){ var m = String(e.nota).match(/ENTRADA|SALIDA/i); if(m) rec = m[0].toUpperCase(); }
-      return '<tr><td>'+esc(fechaLinda(e.fecha||""))+'</td><td>'+esc(e.turno||"—")+'</td><td>'+rec+'</td><td>'+(e.km!=null?Number(e.km).toFixed(1)+" km":"—")+'</td><td>'+esc(horaDe(e.created_at))+' h</td><td><button class="btn" type="button" onclick="verRecorrido('+e.id+')">Ver recorrido</button></td></tr>';
+      var ini = inicios[(e.turno || "") + "|" + rec + "|" + (mu2 ? mu2[1] : "")];
+      var dur = ini ? fmtDur(new Date(e.created_at) - new Date(ini.created_at)) : "—";
+      var horas = (ini ? horaDe(ini.created_at) + " → " : "") + horaDe(e.created_at) + " h";
+      return '<tr><td>'+esc(fechaLinda(e.fecha||""))+'</td><td>'+esc(e.turno||"—")+'</td><td>'+rec+'</td><td>'+(e.km!=null?Number(e.km).toFixed(1)+" km":"—")+'</td><td>'+dur+'</td><td>'+esc(horas)+'</td><td><button class="btn" type="button" onclick="verRecorrido('+e.id+')">Ver recorrido</button></td></tr>';
     }).join("");
   }).catch(function(){
-    $("bitBody").innerHTML = '<tr><td colspan="6">No se pudieron leer las bitácoras de la base en este momento. Se reintenta con la actualización automática de 30 s.</td></tr>';
+    $("bitBody").innerHTML = '<tr><td colspan="7">No se pudieron leer las bitácoras de la base en este momento. Se reintenta con la actualización automática de 30 s.</td></tr>';
   });
 }
 
@@ -1750,6 +1771,7 @@ function entrar(){
   state.fecha = todayISO();
   /* Si hoy no es parte de la Semana 49 precargada y la base aún no responde, se muestra hoy igualmente (vacío honesto). */
   $("fechaSel").value = state.fecha;
+  if($("bitFecha")){ $("bitFecha").value = state.fecha; $("bitFecha").addEventListener("change", loadCierres); }
   initMap();
   if(!window.L) loadLeafletAlt();
   setTimeout(function(){ if(state.map) state.map.invalidateSize(); }, 900);
@@ -1764,7 +1786,7 @@ $("pinForm").addEventListener("submit", function(e){
 });
 try{ if(sessionStorage.getItem("tata_pin")==="1"){ entrar(); } }catch(err){}
 
-$("fechaSel").addEventListener("change", function(){ state.fecha = this.value || todayISO(); seenAlerts = null; $("sosBanner").innerHTML = ""; $("incBanner").innerHTML = ""; var ab = $("alertBanner"); if(ab) ab.innerHTML = ""; loadDay(); });
+$("fechaSel").addEventListener("change", function(){ state.fecha = this.value || todayISO(); if($("bitFecha")) $("bitFecha").value = state.fecha; loadCierres(); seenAlerts = null; $("sosBanner").innerHTML = ""; $("incBanner").innerHTML = ""; var ab = $("alertBanner"); if(ab) ab.innerHTML = ""; loadDay(); });
 $("prevDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha,-1); $("fechaSel").value = state.fecha; loadDay(); });
 $("nextDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha, 1); $("fechaSel").value = state.fecha; loadDay(); });
 $("hoyBtn").addEventListener("click", function(){ state.fecha = todayISO(); $("fechaSel").value = state.fecha; loadDay(); });
