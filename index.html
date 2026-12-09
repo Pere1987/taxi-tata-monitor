@@ -245,6 +245,17 @@
   <h2 class="sec">Tablero en vivo</h2>
   <p class="sec-note" id="boardNote">Paradas programadas del día contra la hora real en que cada usuario subió o bajó, según lo que reporta la app del taxista.</p>
   <div class="grid" id="board"></div>
+  <h2 class="sec">Histórico del tablero</h2>
+  <p class="sec-note">Consulta el tablero de cualquier día anterior tal como quedó: paradas programadas contra las reales que reportó el taxista.</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0;align-items:center">
+      <input type="date" id="histFecha">
+      <button class="btn primary" id="histBtn" type="button">Ver día</button>
+      <span class="s" id="histResumen"></span>
+    </div>
+    <div class="grid" id="histBoard" style="margin-top:12px"></div>
+  </div>
+
 
   <h2 class="sec">Descargar PDF</h2>
   <p class="sec-note">El PDF sale de la programación guardada en la base: por día y turno, tablas de ENTRADA y SALIDA con usuario, horario y liga «Abrir en Maps» de cada parada.</p>
@@ -874,6 +885,78 @@ function verRecorrido(cierreId){
       $("liveMap").scrollIntoView({ behavior: "smooth", block: "center" });
     })
     .catch(function(){ alert("No se pudo leer el recorrido de la base."); });
+}
+
+/* ===== Histórico del tablero (cualquier día, solo lectura) ===== */
+function realesDe(prog, eventos){
+  function evsDe(turno, tipoEv){ return eventos.filter(function(e){ return e.turno===turno && e.tipo_evento===tipoEv; }); }
+  var usados = {}, reales = {};
+  ["ENTRADA","SALIDA"].forEach(function(tipo){
+    prog.filter(function(p){ return p.tipo===tipo; }).forEach(function(p){
+      var ev = null;
+      if(p.usuario==="PLANTA AUDI"){
+        if(tipo==="ENTRADA") ev = evsDe(p.turno,"LLEGO_PLANTA")[0] || null;
+        else ev = evsDe(p.turno,"INICIO").filter(function(e){ return !usados[e.id]; })[0] || null;
+      } else {
+        var cand = evsDe(p.turno,"SUBIO").filter(function(e){ return e.usuario===p.usuario && !usados[e.id]; });
+        ev = cand[0] || null;
+      }
+      if(ev){ usados[ev.id]=true; reales[p.turno+"|"+tipo+"|"+p.orden]=ev; }
+    });
+  });
+  return reales;
+}
+function boardHTMLDe(prog, eventos){
+  var reales = realesDe(prog, eventos);
+  var html = "", totH = 0, totP = 0;
+  TURNOS.forEach(function(turno){
+    ["ENTRADA","SALIDA"].forEach(function(tipo){
+      var paradas = prog.filter(function(p){ return p.turno===turno && p.tipo===tipo; }).sort(function(a,b){ return a.orden-b.orden; });
+      if(!paradas.length) return;
+      var hechas = paradas.filter(function(p){ return reales[turno+"|"+tipo+"|"+p.orden]; }).length;
+      totH += hechas; totP += paradas.length;
+      html += '<section class="card"><header><span class="tt"><span class="tipo">'+tipo+'</span> · '+turno+'</span><span class="meta"><span class="chip">'+hechas+" de "+paradas.length+' paradas reportadas</span></span></header>';
+      paradas.forEach(function(p){
+        var ev = reales[turno+"|"+tipo+"|"+p.orden];
+        var realHtml;
+        if(ev){
+          var progM = minsDe(p.hora_programada);
+          var mx = new Intl.DateTimeFormat("en-GB",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(ev.created_at)).split(":");
+          var realM = parseInt(mx[0],10)*60+parseInt(mx[1],10);
+          var dif = (progM!=null) ? realM-progM : 0;
+          var cls = (tipo==="ENTRADA" && Math.abs(dif)<=10) || tipo==="SALIDA" ? "real-ok" : "real-late";
+          var difTxt = progM!=null ? (dif===0 ? " a tiempo" : (dif>0 ? " +"+dif+" min" : " "+dif+" min")) : "";
+          realHtml = '<span>Real: <span class="'+cls+'">'+horaDe(ev.created_at)+' h</span>'+difTxt+'</span>';
+        } else {
+          realHtml = '<span>Real: <b>sin reporte</b></span>';
+        }
+        html += '<div class="stop'+(ev?" done":"")+(p.usuario==="PLANTA AUDI"?" planta":"")+'">'+
+          '<span class="n">'+(ev?"✓":p.orden)+'</span>'+
+          '<span class="who"><span class="name">'+esc(p.usuario)+'</span>'+
+          '<span class="times" style="display:flex"><span>Programada: <b>'+esc(p.hora_programada)+' h</b></span>'+realHtml+'</span></span>'+
+          (p.lat!=null ? '<a class="maps" href="'+esc(mapsLink(p.lat,p.lng))+'" target="_blank" rel="noopener">Maps</a>' : '')+
+          '</div>';
+      });
+      html += '</section>';
+    });
+  });
+  return { html: html, hechas: totH, total: totP };
+}
+function cargarHistorico(){
+  var f = $("histFecha").value;
+  if(!f){ alert("Elige una fecha."); return; }
+  $("histResumen").textContent = "Cargando…";
+  Promise.all([ fetchProg(f), supaFetch("eventos?select=*&fecha=eq." + encodeURIComponent(f) + "&order=created_at.asc&limit=3000") ])
+    .then(function(res){
+      var prog = (res[0] && res[0].length) ? res[0] : FALLBACK_PROG.filter(function(r){ return r.fecha===f; });
+      var eventos = res[1] || [];
+      if(!prog.length){ $("histBoard").innerHTML = '<div class="card"><div class="empty">No hay programación guardada para ese día.</div></div>'; $("histResumen").textContent = ""; return; }
+      var r = boardHTMLDe(prog, eventos);
+      var kmDia = eventos.filter(function(e){ return e.tipo_evento==="CIERRE" && e.km!=null; }).reduce(function(a,e){ return a + Number(e.km); }, 0);
+      $("histBoard").innerHTML = r.html;
+      $("histResumen").textContent = fechaLinda(f) + " · " + r.hechas + " de " + r.total + " paradas reportadas · " + kmDia.toFixed(1) + " km cerrados en el día";
+    })
+    .catch(function(){ $("histResumen").textContent = "No se pudo cargar (revisa la conexión)."; });
 }
 
 function renderPos(){
@@ -1512,6 +1595,8 @@ $("prevDay").addEventListener("click", function(){ state.fecha = shiftISO(state.
 $("nextDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha, 1); $("fechaSel").value = state.fecha; loadDay(); });
 $("hoyBtn").addEventListener("click", function(){ state.fecha = todayISO(); $("fechaSel").value = state.fecha; loadDay(); });
 $("refreshBtn").addEventListener("click", function(){ loadDay(); loadCierres(); loadHistInc(); });
+  (function(){ var ayer = new Date(new Date().getTime() - 86400000); $("histFecha").value = new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(ayer); })();
+  $("histBtn").addEventListener("click", cargarHistorico);
 $("soundBtn").addEventListener("click", function(){ sonidoOn = !sonidoOn; this.textContent = sonidoOn ? "🔊 Sonido activado" : "🔇 Sonido silenciado"; if(sonidoOn){ initAudio(); sonar("INCIDENCIA"); } });
 $("csvBtn").addEventListener("click", cargarCSV);
 $("csvEjemplo").addEventListener("click", function(){
