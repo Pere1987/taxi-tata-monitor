@@ -613,11 +613,22 @@ function unidadDeEvento(e){
   return "taxi";
 }
 function posicionesPorUnidad(candidatos){
+  /* Una unidad SOLO se muestra si está CONECTADA: su evento INICIO/CIERRE más
+     reciente es un INICIO (recorrido abierto). Al cerrar, su pin desaparece. */
   var pos = { taxi: null, sprinter: null };
   var ordenados = (candidatos||[]).slice().sort(function(a,b){ return new Date(b.created_at) - new Date(a.created_at); });
+  var estado = {}; /* unitId -> true si el INICIO/CIERRE más reciente es INICIO */
+  ordenados.forEach(function(e){
+    if(!e) return;
+    var u = unidadDeEvento(e);
+    if((e.tipo_evento==="INICIO" || e.tipo_evento==="CIERRE") && estado[u]===undefined){
+      estado[u] = (e.tipo_evento==="INICIO");
+    }
+  });
   ordenados.forEach(function(e){
     if(!e || e.lat==null || e.lng==null) return;
     var u = unidadDeEvento(e);
+    if(!estado[u]) return; /* no conectada: no se muestra */
     if(!pos[u]) pos[u] = e;
   });
   return pos;
@@ -693,7 +704,7 @@ function renderMapStatus(){
     var ev = state.posiciones ? state.posiciones[u.id] : null;
     var s = ev
       ? esc(ev.tipo_evento || "GPS")+' · '+esc(horaDe(ev.created_at))+' h · '+esc(haceTexto(ev.created_at))+' · '+Number(ev.lat).toFixed(5)+', '+Number(ev.lng).toFixed(5)
-      : "Sin reporte aún — cuando reporte desde su app, su pin aparece en el mapa.";
+      : "Sin conexión — la unidad se muestra en el mapa solo mientras el conductor tenga un recorrido abierto en su app.";
     return '<div class="unitrow"><span class="swatch" style="border:3px solid '+u.color+';box-shadow:0 0 0 3px '+u.halo+'"></span>'+
       '<span class="who"><span class="t">'+esc(u.tipo)+' '+esc(u.placas)+'</span><br><span class="t" style="font-size:.95rem">'+esc(u.apellido||'')+'</span><br><span class="s">'+s+'</span></span>'+
       (ev ? '<a href="'+esc(mapsLink(ev.lat, ev.lng))+'" target="_blank" rel="noopener">Ver en Maps</a>' : '')+
