@@ -1229,6 +1229,7 @@ function renderBoard(){
       var chips = '<span class="chip">'+hechas+" de "+paradas.length+" paradas reportadas</span>";
       if(tipo==="ENTRADA" && km!=null) chips += '<span class="chip ok">'+Number(km).toFixed(1)+' km</span>';
       if(gps) chips += '<span class="chip">GPS '+haceTexto(gps.created_at)+'</span>';
+      if(!window.MONITOREO) chips += '<button class="btn" style="margin-left:8px;font-size:12px;padding:4px 10px" onclick="limpiarViaje(\''+turno+'\',\''+tipo+'\')">\uD83E\uDDF9 Limpiar viaje</button>';
       html += '<section class="card"><header><span class="tt"><span class="tipo">'+tipo+'</span> · '+turno+'</span><span class="meta">'+chips+'</span></header>';
       paradas.forEach(function(p){
         var ev = reales[turno+"|"+tipo+"|"+p.orden];
