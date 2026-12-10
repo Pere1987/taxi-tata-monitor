@@ -984,6 +984,32 @@ function realesDe(prog, eventos){
   });
   return reales;
 }
+function limpiarViaje(turno, tipo){
+  var fecha = state.fecha;
+  var clave = prompt("\uD83D\uDD12 Segundo candado \u2014 Limpiar viaje " + tipo + " " + turno + " (" + fecha + ")\nEscribe la contrase\u00f1a:");
+  if(clave === null) return;
+  if(String(clave).trim() !== "1987"){ alert("\u274c Contrase\u00f1a incorrecta. No se limpi\u00f3 nada."); return; }
+  if(!confirm("Se borrar\u00e1n el inicio, las marcas, el GPS y el cierre del viaje " + tipo + " " + turno + " (" + fecha + ") para que le vuelva a aparecer al operador.\n\n\u00bfSeguro que quieres limpiarlo?")) return;
+  supaFetch("eventos?fecha=eq." + fecha + "&turno=eq." + encodeURIComponent(turno) + "&select=id,created_at,tipo_evento,nota&order=created_at.asc").then(function(evs){
+    evs = evs || [];
+    var iniEv = null, cieEv = null;
+    evs.forEach(function(e){
+      if(e.tipo_evento === "INICIO"){ var m = /^\s*(ENTRADA|SALIDA)/.exec(e.nota || ""); if(m && m[1] === tipo) iniEv = e; }
+      if(e.tipo_evento === "CIERRE"){ var m2 = /Cierre de recorrido\s+(ENTRADA|SALIDA)/i.exec(e.nota || ""); if(m2 && m2[1].toUpperCase() === tipo) cieEv = e; }
+    });
+    var ids = [];
+    if(iniEv || cieEv){
+      var t0 = iniEv ? new Date(iniEv.created_at).getTime() : (new Date(cieEv.created_at).getTime() - 12*3600*1000);
+      var t1 = cieEv ? new Date(cieEv.created_at).getTime() : Date.now();
+      evs.forEach(function(e){ var t = new Date(e.created_at).getTime(); if(t >= t0 - 1000 && t <= t1 + 1000) ids.push(e.id); });
+    }
+    if(!ids.length){ alert("No se encontraron registros de ese viaje."); return; }
+    supaFetch("eventos?id=in.(" + ids.join(",") + ")", { method: "DELETE", headers: { "Prefer": "return=minimal" } }).then(function(){
+      alert("\uD83E\uDDF9 Viaje limpio: se borraron " + ids.length + " registros. El operador debe recargar su app para verlo de nuevo.");
+      if(typeof loadDay === "function") loadDay();
+    }).catch(function(){ alert("No se pudo limpiar el viaje. Intenta de nuevo."); });
+  }).catch(function(){ alert("No se pudieron leer los registros del viaje."); });
+}
 function boardHTMLDe(prog, eventos){
   var reales = realesDe(prog, eventos);
   var html = "", totH = 0, totP = 0;
@@ -993,7 +1019,7 @@ function boardHTMLDe(prog, eventos){
       if(!paradas.length) return;
       var hechas = paradas.filter(function(p){ return reales[turno+"|"+tipo+"|"+p.orden]; }).length;
       totH += hechas; totP += paradas.length;
-      html += '<section class="card"><header><span class="tt"><span class="tipo">'+tipo+'</span> · '+turno+'</span><span class="meta"><span class="chip">'+hechas+" de "+paradas.length+' paradas reportadas</span></span></header>';
+      html += '<section class="card"><header><span class="tt"><span class="tipo">'+tipo+'</span> · '+turno+'</span><span class="meta"><span class="chip">'+hechas+" de "+paradas.length+' paradas reportadas</span>'+(window.MONITOREO?'':'<button class="btn" style="margin-left:8px;font-size:12px;padding:4px 10px" onclick="limpiarViaje(\''+turno+'\',\''+tipo+'\')">\uD83E\uDDF9 Limpiar viaje</button>')+'</span></header>';
       paradas.forEach(function(p){
         var ev = reales[turno+"|"+tipo+"|"+p.orden];
         var realHtml;
