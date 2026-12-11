@@ -79,6 +79,9 @@
   #alertBanner{display:none;margin-top:14px;background:var(--danger-soft);border:1.5px solid var(--danger);color:var(--ink);border-radius:12px;padding:12px 14px;font-weight:600}
   #alertBanner.show{display:block}
   #alertBanner .t{color:var(--danger);font-family:"Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.05em;font-size:1.05rem}
+  #avisoPantallaBanner{display:none;margin-top:14px;background:#00598F;border:1.5px solid #00598F;color:#fff;border-radius:12px;padding:12px 14px;font-weight:600}
+  #avisoPantallaBanner.show{display:block}
+  #avisoPantallaBanner .t{color:#FFD600;font-family:"Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.05em;font-size:1.05rem}
   #alertBanner .inc-item{margin-top:6px}
 
   /* ---------- Position card ---------- */
@@ -228,6 +231,7 @@
   <div id="sosBanner" role="alert"></div>
   <div id="incBanner" role="alert"></div>
   <div id="alertBanner" role="alert"></div>
+  <div id="avisoPantallaBanner" role="alert"></div>
 
   <div class="poscard" id="posCard">
     <div>
@@ -376,6 +380,17 @@
     </div>
     <div class="msg" id="avMsg"></div>
     <div id="avEnviados"></div>
+  </div>
+
+  <h2 class="sec">Aviso en pantalla</h2>
+  <p class="sec-note">Publica un aviso fijo en la parte superior del Monitor y de la Cabina (ambos lo muestran). Queda visible hasta que lo quites.</p>
+  <div class="panel">
+    <textarea id="avPanTexto" rows="2" placeholder="Escribe el aviso que se verá en el Monitor y la Cabina…" style="width:100%"></textarea>
+    <div class="btnrow">
+      <button class="btn primary" id="avPanPublicar">Publicar aviso en pantalla</button>
+      <button class="btn" id="avPanQuitar">Quitar aviso</button>
+    </div>
+    <div class="msg" id="avPanMsg"></div>
   </div>
 
   <h2 class="sec">Avisar asignaciones</h2>
@@ -566,7 +581,7 @@ function loadDay(){
       setConn(false, /permission denied/i.test(m) ? "la base aún no da permiso de lectura a esta página" : "reintentando cada 30 s");
     } else setConn(true);
     markSync();
-    renderBoard(); renderPos(); renderSos(); renderIncidencias(); renderAlertasUbic(); checarSonidos(); renderAvEnviados();
+    renderBoard(); renderPos(); renderSos(); renderIncidencias(); renderAlertasUbic(); renderAvisoPantalla(); checarSonidos(); renderAvEnviados();
     loadMapPositions();
   });
 }
@@ -844,6 +859,17 @@ function renderIncidencias(){
       '</div>';
   });
   b.innerHTML = html;
+}
+
+function renderAvisoPantalla(){
+  var b = $("avisoPantallaBanner");
+  var avs = state.eventos.filter(function(e){ return e.tipo_evento==="AVISO_PANTALLA"; });
+  if(!avs.length){ b.className=""; b.innerHTML=""; return; }
+  var last = avs[avs.length-1];
+  var msg = last.nota || ""; try{ msg = JSON.parse(msg).msg || ""; }catch(x){}
+  if(!msg){ b.className=""; b.innerHTML=""; return; }
+  b.className = "show";
+  b.innerHTML = '<span class="t">\uD83D\uDCE2 Aviso</span><br>' + esc(msg) + '<br><span style="font-weight:400;font-size:.85em">Publicado a las ' + esc(horaDe(last.created_at)) + ' h</span>';
 }
 
 /* ===== Cerrar recorrido desde el monitor + ruta recorrida en el mapa ===== */
@@ -1832,7 +1858,7 @@ function ocultarSeccion(t){
 function aplicarModoMonitoreo(){
   document.title = "Cabina SETTEPI";
   document.querySelectorAll(".bt").forEach(function(e){ e.textContent = "Cabina SETTEPI"; });
-  ["Descargar PDF","Rol por usuario","Concentrado de la semana","Cargar programación","Conductores y turnos","Avisar asignaciones","Bitácoras de cierre"].forEach(ocultarSeccion);
+  ["Descargar PDF","Rol por usuario","Concentrado de la semana","Cargar programación","Conductores y turnos","Avisar asignaciones","Bitácoras de cierre","Aviso en pantalla"].forEach(ocultarSeccion);
   ["incHistXlsx","incHistCsv","rgXlsx","rgCsv","repXlsx","repCsv","rgDesde","rgHasta","rgMsg","repMsg"].forEach(function(id){
     var el=$(id); if(!el) return;
     var p = el.closest ? (el.closest(".toolbar") || el.closest(".btnrow")) : null;
@@ -2076,6 +2102,36 @@ function renderAvEnviados(){
     return '<div class="rline" style="margin-top:4px"><span>' + esc(horaDe(e.created_at)) + ' h · ' + esc(e.usuario||"") + '</span><span>' + esc(msg) + '</span></div>';
   }).join("");
 }
+
+/* ================= Aviso en pantalla (Monitor + Cabina) ================= */
+$("avPanPublicar").addEventListener("click", function(){
+  var texto = $("avPanTexto").value.trim();
+  if(!texto){ showMsg($("avPanMsg"), "Escribe el aviso primero.", false); return; }
+  var btn = this; btn.disabled = true; btn.textContent = "Publicando…";
+  supaFetch("eventos", { method:"POST", headers:{ "Prefer":"return=minimal" }, body: JSON.stringify({
+    fecha: todayISO(), turno: "", tipo_evento: "AVISO_PANTALLA", usuario: "PANTALLA",
+    lat: null, lng: null, km: null, nota: JSON.stringify({ msg: texto })
+  }) }).then(function(){
+    btn.disabled = false; btn.textContent = "Publicar aviso en pantalla";
+    showMsg($("avPanMsg"), "Aviso publicado: ya se ve en el Monitor y en la Cabina.", true);
+    $("avPanTexto").value = "";
+    loadDay();
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = "Publicar aviso en pantalla";
+    showMsg($("avPanMsg"), "No se pudo publicar: " + e.message, false);
+  });
+});
+$("avPanQuitar").addEventListener("click", function(){
+  var btn = this; btn.disabled = true; btn.textContent = "Quitando…";
+  supaFetch("eventos?tipo_evento=eq.AVISO_PANTALLA&fecha=eq." + todayISO(), { method:"DELETE", headers:{ "Prefer":"return=minimal" } }).then(function(){
+    btn.disabled = false; btn.textContent = "Quitar aviso";
+    showMsg($("avPanMsg"), "Aviso retirado de las pantallas.", true);
+    loadDay();
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = "Quitar aviso";
+    showMsg($("avPanMsg"), "No se pudo quitar: " + e.message, false);
+  });
+});
 
 /* ================= Avisar asignaciones ================= */
 $("asigFecha").value = todayISO();
