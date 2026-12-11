@@ -1033,7 +1033,7 @@ function limpiarViaje(turno, tipo){
     if(!ids.length){ alert("No se encontraron registros de ese viaje."); return; }
     supaFetch("eventos?id=in.(" + ids.join(",") + ")", { method: "DELETE", headers: { "Prefer": "return=minimal" } }).then(function(){
       alert("\uD83E\uDDF9 Viaje limpio: se borraron " + ids.length + " registros. El operador debe recargar su app para verlo de nuevo.");
-      if(typeof loadDay === "function") loadDay();
+      if(typeof loadDay === "function") loadDay(); limpiarHistoricosYDesplegables(); if(typeof loadCierres === "function") loadCierres(); if(typeof loadHistInc === "function") loadHistInc();
     }).catch(function(){ alert("No se pudo limpiar el viaje. Intenta de nuevo."); });
   }).catch(function(){ alert("No se pudieron leer los registros del viaje."); });
 }
@@ -1361,6 +1361,25 @@ function loadCierres(){
   }).catch(function(){
     $("bitBody").innerHTML = '<tr><td colspan="7">No se pudieron leer las bitácoras de la base en este momento. Se reintenta con la actualización automática de 30 s.</td></tr>';
   });
+}
+
+
+/* ===== Limpiar históricos y desplegables (v39 — pedido de Hector 2026-12-11) ===== */
+function limpiarHistoricosYDesplegables(){
+  HIST_INC = [];
+  var ih = $("incHistBody"); if(ih) ih.innerHTML = '<tr><td colspan="5">Historial limpio. Recargando\u2026</td></tr>';
+  var bb = $("bitBody"); if(bb) bb.innerHTML = '<tr><td colspan="7">Bit\u00e1coras limpias. Recargando\u2026</td></tr>';
+  state.cierresRows = [];
+  document.querySelectorAll("select").forEach(function(sel){ sel.selectedIndex = 0; });
+  var hoy = todayISO();
+  var af = $("avisoFecha"); if(af) af.value = hoy;
+  var asf = $("asigFecha"); if(asf) asf.value = hoy;
+  var bf = $("bitFecha"); if(bf) bf.value = hoy;
+  var rd = $("rgDesde"); if(rd) rd.value = hoy;
+  var rh = $("rgHasta"); if(rh) rh.value = hoy;
+  var rm = $("rgMsg"); if(rm) rm.textContent = "";
+  var at = $("avisoText"); if(at) at.value = "";
+  var ab2 = $("avisoBtns"); if(ab2) ab2.innerHTML = "";
 }
 
 /* ================= PDF ================= */
@@ -1914,7 +1933,7 @@ $("fechaSel").addEventListener("change", function(){ state.fecha = this.value ||
 $("prevDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha,-1); $("fechaSel").value = state.fecha; loadDay(); });
 $("nextDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha, 1); $("fechaSel").value = state.fecha; loadDay(); });
 $("hoyBtn").addEventListener("click", function(){ state.fecha = todayISO(); $("fechaSel").value = state.fecha; loadDay(); });
-$("refreshBtn").addEventListener("click", function(){ var b=this; b.disabled=true; b.textContent="↻ Actualizando…"; loadDay(); loadCierres(); loadHistInc(); setTimeout(function(){ b.disabled=false; b.textContent="↻ Actualizar ahora"; },1500); });
+$("refreshBtn").addEventListener("click", function(){ var b=this; b.disabled=true; b.textContent="↻ Actualizando…"; limpiarHistoricosYDesplegables(); loadDay(); loadCierres(); loadHistInc(); setTimeout(function(){ b.disabled=false; b.textContent="↻ Actualizar ahora"; },1500); });
   (function(){ var hoy = new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date()); $("rgDesde").value = hoy; $("rgHasta").value = hoy; })();
   $("rgXlsx").addEventListener("click", function(){ descargarRango("xlsx"); });
   $("rgCsv").addEventListener("click", function(){ descargarRango("csv"); });
