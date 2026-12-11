@@ -284,6 +284,7 @@
         <option value="06:00-14:00">06:00-14:00</option>
         <option value="14:00-22:00">14:00-22:00</option>
         <option value="22:00-06:00">22:00-06:00</option>
+        <option value="CENTRAL">Turno Central</option>
       </select>
       <button class="btn primary" id="avisoGen">Generar aviso</button>
     </div>
@@ -1655,6 +1656,22 @@ $("avisoGen").addEventListener("click", function(){
   var fecha = $("avisoFecha").value || state.fecha || todayISO();
   var turno = $("avisoTurno").value;
   var btn = $("avisoGen"); btn.disabled = true; btn.textContent = "Generando…";
+  if(turno === "CENTRAL"){
+    btn.disabled = false; btn.textContent = "Generar aviso";
+    var txtC = "Aviso Ruta Central — "+fechaLinda(fecha)+"\n"+
+      "Van Turno Central a Planta Audi · Operador: Jorge García Vicente (Sprinter 81-RC-2V)\n"+
+      "• PERIPLAZA — 06:09\n"+
+      "• TLAXCALANCINGO (Casa Vargas, Cholula) — 06:23\n"+
+      "• CUAUTLANCINGO (Elektra) — 06:36\n"+
+      "• VILLA FRONTERA — 06:54\n"+
+      "• PLANTA AUDI — 07:50\n"+
+      "Estén 10 min antes en su parada, por favor.";
+    $("avisoText").value = txtC;
+    var opTxt = "Hola Vicente, tu servicio del "+fechaLinda(fecha)+" en la Ruta Central: PeriPlaza 06:09 · Tlaxcalancingo 06:23 · Cuautlancingo 06:36 · Villa Frontera 06:54 · Planta Audi 07:50. Estar 10 min antes en la primera parada.";
+    $("avisoBtns").innerHTML = '<a class="btn small" href="https://wa.me/525642348176?text='+encodeURIComponent(opTxt)+'" target="_blank" rel="noopener">WhatsApp · Operador Vicente</a>';
+    showMsg($("avisoMsg"), "Aviso generado para el Turno Central del "+fechaLinda(fecha)+".", true);
+    return;
+  }
   fetchProgDia(fecha).then(function(rows){
     btn.disabled = false; btn.textContent = "Generar aviso";
     var del = rows.filter(function(r){ return r.turno===turno; });
