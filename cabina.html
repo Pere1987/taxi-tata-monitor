@@ -1,0 +1,2239 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>Cabina SETTEPI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet" />
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root{
+    color-scheme: light dark;
+    --bg:#e9edf0; --surface:#ffffff; --surface2:#e3ebef; --ink:#1c2430; --ink2:#4c5866;
+    --line:#c3d2da; --accent:#00598f; --accent-ink:#004a75; --accent-soft:#dceef7;
+    --ok:#1e7a3c; --ok-soft:#dff2e2; --warn:#a33c00; --warn-soft:#fbe3d3;
+    --danger:#b3261e; --danger-soft:#f9dcd9; --chip:#e8e2d2; --warn:#b3540a; --warn-soft:#fdf0dd;
+    --shadow:0 1px 3px rgba(28,36,48,.10),0 4px 14px rgba(28,36,48,.06);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#14181f; --surface:#1d232e; --surface2:#262e3b; --ink:#eef1f5; --ink2:#a9b4c2;
+      --line:#39434f; --accent:#57a8dc; --accent-ink:#9fd0ee;
+      --accent-soft:#0d3247; --ok:#5cc97e; --ok-soft:#173d24; --warn:#f08c4a; --warn-soft:#452612;
+      --danger:#f08079; --danger-soft:#47201d; --chip:#2b333f; --warn:#f0a35e; --warn-soft:#4a2f14;
+      --shadow:0 1px 3px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Barlow",system-ui,sans-serif;font-size:16px;line-height:1.45}
+  button,[role="button"],select,summary,input:not([type="checkbox"]),textarea{min-height:2.25rem}
+  button{font:inherit;cursor:pointer}
+  a{color:var(--accent-ink)}
+  @media (prefers-color-scheme: dark){ a{color:var(--accent)} }
+  .wrap{max-width:1060px;margin:0 auto;padding:0 14px 56px}
+
+  /* ---------- PIN gate ---------- */
+  #gate{position:fixed;inset:0;background:var(--bg);z-index:60;display:flex;align-items:center;justify-content:center;padding:20px}
+  #gate .box{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:28px 24px;max-width:340px;width:100%;text-align:center}
+  #gate h1{font-family:"Barlow Condensed",sans-serif;font-size:1.7rem;letter-spacing:.02em;margin:0 0 4px;text-transform:uppercase}
+  #gate p{color:var(--ink2);margin:0 0 18px;font-size:.95rem}
+  #pinInput{width:100%;font-size:1.5rem;text-align:center;letter-spacing:.5em;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+  #gate .err{color:var(--danger);min-height:1.4em;font-size:.9rem;margin-top:8px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:9px 16px;font-weight:600;font-size:.95rem;text-decoration:none}
+  .btn:active{transform:translateY(1px)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#191204}
+  .btn.block{width:100%;margin-top:12px}
+  .btn.small{padding:6px 12px;font-size:.88rem;min-height:2.25rem}
+
+  /* ---------- Top status bar ---------- */
+  .statusbar{position:sticky;top:0;z-index:40;background:var(--bg);padding:12px 0 10px;border-bottom:2px solid var(--ink)}
+  .statusbar .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+  .live-dot{display:inline-flex;align-items:center;gap:8px;font-family:"Barlow Semi Condensed",sans-serif;font-weight:600;text-transform:uppercase;letter-spacing:.06em;font-size:.85rem}
+  .dot{width:11px;height:11px;border-radius:50%;background:var(--ink2);flex:none}
+  .dot.on{background:var(--ok);box-shadow:0 0 0 4px var(--ok-soft)}
+  .dot.err{background:var(--danger);box-shadow:0 0 0 4px var(--danger-soft)}
+  .status-note{font-size:.85rem;color:var(--ink2)}
+  .datepick{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .datepick label{font-family:"Barlow Semi Condensed",sans-serif;font-weight:600;text-transform:uppercase;letter-spacing:.05em;font-size:.85rem}
+  input[type="date"],select,textarea,input[type="text"]{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+  .daynav{display:flex;gap:6px}
+  .daynav button{width:2.5rem;padding:0;font-size:1.1rem}
+
+  /* ---------- SOS ---------- */
+  #sosBanner{display:none;margin-top:14px;background:var(--danger-soft);border:1.5px solid var(--danger);color:var(--ink);border-radius:12px;padding:12px 14px;font-weight:600}
+  #sosBanner.show{display:block}
+  #sosBanner .t{color:var(--danger);font-family:"Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.05em;font-size:1.05rem}
+  #incBanner{display:none;margin-top:14px;background:var(--warn-soft);border:1.5px solid var(--warn);color:var(--ink);border-radius:12px;padding:12px 14px;font-weight:600}
+  #incBanner.show{display:block}
+  #incBanner .t{color:var(--warn);font-family:"Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.05em;font-size:1.05rem}
+  #incBanner .inc-item{margin-top:6px}
+  #alertBanner{display:none;margin-top:14px;background:var(--danger-soft);border:1.5px solid var(--danger);color:var(--ink);border-radius:12px;padding:12px 14px;font-weight:600}
+  #alertBanner.show{display:block}
+  #alertBanner .t{color:var(--danger);font-family:"Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.05em;font-size:1.05rem}
+  #avisoPantallaBanner{display:none;margin-top:14px;background:#00598F;border:1.5px solid #00598F;color:#fff;border-radius:12px;padding:12px 14px;font-weight:600}
+  #avisoPantallaBanner.show{display:block}
+  #avisoPantallaBanner .t{color:#FFD600;font-family:"Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.05em;font-size:1.05rem}
+  #alertBanner .inc-item{margin-top:6px}
+
+  /* ---------- Position card ---------- */
+  .poscard{margin-top:16px;background:var(--ink);color:#f2ead2;border-radius:14px;padding:16px 18px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+  @media (prefers-color-scheme: dark){ .poscard{background:#0c0f14;border:1px solid var(--line)} }
+  .poscard .lab{font-family:"Barlow Semi Condensed",sans-serif;text-transform:uppercase;letter-spacing:.07em;font-size:.8rem;color:#cbbd8f}
+  .poscard .big{font-family:"Barlow Condensed",sans-serif;font-size:1.55rem;font-weight:600;line-height:1.1}
+  .poscard .sub{font-size:.9rem;color:#d8d2c2}
+  .poscard .btn{background:var(--accent);border-color:var(--accent);color:#191204;white-space:nowrap}
+  .poscard .none{font-size:1rem;color:#d8d2c2}
+
+  /* ---------- Mapa en vivo ---------- */
+  #liveMap{height:430px;border-radius:14px;border:1px solid var(--line);box-shadow:var(--shadow);z-index:0;background:var(--surface2)}
+  @media(max-width:640px){ #liveMap{height:330px} }
+  #liveMap .map-fallback{padding:22px 18px;color:var(--ink2);font-size:.95rem}
+  #liveMap iframe{width:100%;height:100%;border:0;display:block;border-radius:14px}
+  .leaflet-container{font-family:"Barlow",system-ui,sans-serif}
+  .unit-wrap,.planta-wrap{background:transparent;border:none}
+  .unit-marker{position:relative;width:66px;height:54px}
+  .unit-pin{position:absolute;left:0;bottom:0;width:46px;height:46px;border-radius:50%;background:#1c2430;border:3px solid var(--ring);box-shadow:0 0 0 6px var(--halo),0 3px 10px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}
+  .unit-label{position:absolute;top:0;right:0;background:#fef08a;border:1px solid #a16207;color:#1c2430;font-family:"Barlow Semi Condensed",sans-serif;font-weight:700;font-size:.78rem;letter-spacing:.03em;padding:1px 6px;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.25);white-space:nowrap;text-align:center;line-height:1.15}
+  .unit-ap{font-size:.68rem;font-weight:600;letter-spacing:.04em}
+  .map-wm{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);z-index:650;pointer-events:none;font-family:"Barlow Semi Condensed",sans-serif;font-weight:800;letter-spacing:.22em;font-size:1.05rem;color:rgba(0,89,143,.40);text-shadow:0 1px 0 rgba(255,255,255,.65);white-space:nowrap}
+  .map-wm span{color:rgba(214,164,0,.55)}
+  .planta-pin{background:#1c2430;color:#f5c95c;font-family:"Barlow Semi Condensed",sans-serif;font-weight:700;font-size:.72rem;letter-spacing:.08em;text-align:center;padding:3px 0;border-radius:4px;border:1.5px solid #f5c95c;box-shadow:0 1px 5px rgba(0,0,0,.3)}
+  .pop{font-size:.92rem;line-height:1.5;min-width:190px}
+  .pop .pop-t{font-family:"Barlow Condensed",sans-serif;font-size:1.1rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;margin-bottom:2px}
+  .mapstatus{margin-top:12px;display:grid;grid-template-columns:1fr;gap:8px}
+  @media(min-width:760px){ .mapstatus{grid-template-columns:1fr 1fr} }
+  .unitrow{display:flex;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 14px;box-shadow:var(--shadow)}
+  .unitrow .swatch{flex:none;width:16px;height:16px;border-radius:50%;background:#1c2430}
+  .unitrow .who{flex:1;min-width:0}
+  .unitrow .who .t{font-weight:700;font-family:"Barlow Semi Condensed",sans-serif}
+  .unitrow .who .s{font-size:.88rem;color:var(--ink2)}
+  .unitrow a{font-size:.88rem;font-weight:600;white-space:nowrap}
+
+  /* ---------- Recorrido cards ---------- */
+  h2.sec{font-family:"Barlow Condensed",sans-serif;font-size:1.45rem;text-transform:uppercase;letter-spacing:.03em;margin:30px 0 4px;border-bottom:3px solid var(--accent);padding-bottom:4px}
+  .sec-note{color:var(--ink2);font-size:.92rem;margin:4px 0 14px}
+  .grid{display:grid;grid-template-columns:1fr;gap:14px}
+  @media(min-width:760px){ .grid{grid-template-columns:1fr 1fr} }
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);overflow:hidden}
+  .card header{padding:12px 16px 10px;background:var(--surface2);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .card header .tt{font-family:"Barlow Condensed",sans-serif;font-size:1.25rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em}
+  .card header .tt .tipo{color:var(--accent-ink)}
+  @media (prefers-color-scheme: dark){ .card header .tt .tipo{color:var(--accent)} }
+  .meta{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{background:var(--chip);border-radius:999px;padding:3px 10px;font-size:.82rem;font-weight:600;font-family:"Barlow Semi Condensed",sans-serif}
+  .chip.ok{background:var(--ok-soft);color:var(--ok)}
+  .chip.warn{background:var(--warn-soft);color:var(--warn)}
+  .stop{display:flex;gap:12px;padding:11px 16px;border-bottom:1px solid var(--line);align-items:flex-start}
+  .stop:last-child{border-bottom:none}
+  .stop .n{flex:none;width:26px;height:26px;border-radius:50%;background:var(--chip);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.85rem;margin-top:1px}
+  .stop.done .n{background:var(--ok);color:#fff}
+  .stop .who{flex:1;min-width:0}
+  .stop .who .name{font-weight:600}
+  .stop.planta .who .name{font-family:"Barlow Semi Condensed",sans-serif;text-transform:uppercase;letter-spacing:.04em}
+  .stop .times{font-size:.88rem;color:var(--ink2);display:flex;gap:12px;flex-wrap:wrap}
+  .stop .times b{color:var(--ink)}
+  .real-ok{color:var(--ok);font-weight:700}
+  .real-late{color:var(--warn);font-weight:700}
+  .stop .maps{flex:none;font-size:.85rem;font-weight:600;white-space:nowrap;padding:6px 4px}
+  .empty{padding:18px 16px;color:var(--ink2);font-size:.95rem}
+
+  /* ---------- Forms / sections ---------- */
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:16px}
+  .panel + .panel{margin-top:14px}
+  textarea{width:100%;min-height:150px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82rem;line-height:1.5}
+  .check{display:flex;gap:10px;align-items:flex-start;padding:10px 0;font-size:.95rem}
+  .check input{width:22px;height:22px;margin-top:1px;flex:none}
+  .check label{min-height:36px;display:flex;align-items:center}
+  .msg{margin-top:10px;font-size:.93rem;border-radius:10px;padding:10px 12px;display:none}
+  .msg.show{display:block}
+  .msg.ok{background:var(--ok-soft);color:var(--ink)}
+  .msg.err{background:var(--danger-soft);color:var(--ink)}
+  .btnrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+  .sample{font-size:.85rem;color:var(--ink2);margin-top:8px}
+  .sample code{background:var(--surface2);padding:1px 5px;border-radius:5px;font-size:.8rem}
+
+  table.bit{width:100%;border-collapse:collapse;font-size:.95rem;min-width:480px}
+  table.bit td[colspan]{white-space:normal}
+  table.bit th{font-family:"Barlow Semi Condensed",sans-serif;text-transform:uppercase;letter-spacing:.05em;font-size:.8rem;text-align:left;color:var(--ink2);padding:8px 10px;border-bottom:2px solid var(--line)}
+  table.bit td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.bit tr:last-child td{border-bottom:none}
+  .bit-scroll{overflow-x:auto}
+  /* ---------- Rol por usuario / avisos ---------- */
+  input[type="file"]{font:inherit;color:var(--ink);max-width:100%}
+  .roluser{border-top:1px solid var(--line);padding:12px 0}
+  .roluser:first-child{border-top:none;padding-top:2px}
+  .roluser .rhead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  .roluser .rname{font-weight:700;font-family:"Barlow Semi Condensed",sans-serif;font-size:1.08rem}
+  .roluser .rtel{font-size:.9rem;color:var(--ink2)}
+  .roluser .rline{font-size:.93rem;padding:3px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}
+  .roluser .rline .rmaps{font-size:.85rem;font-weight:600;white-space:nowrap}
+  .roluser .rnone{font-size:.9rem;color:var(--ink2)}
+  .wabtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  footer{margin-top:36px;color:var(--ink2);font-size:.85rem;border-top:1px solid var(--line);padding-top:12px}
+  .hidden{display:none !important}
+</style>
+<style>
+  .brand-logo{width:225px;max-width:80%;height:auto;display:block;background:#fff;border-radius:10px;padding:10px 14px;margin:0 auto 16px;box-shadow:var(--shadow)}
+  .brandbar{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+  .brandbar img{height:40px;width:auto;background:#fff;border-radius:8px;padding:4px 8px;box-shadow:var(--shadow)}
+  .brandbar .bt{font-weight:700;font-size:1.05rem}
+  .brandbar .bs{color:var(--ink2);font-size:.85rem}
+  #gate .box{border-top:7px solid #ffd600}
+  .statusbar{border-bottom:3px solid #ffd600}
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <div class="box">
+    <img class="brand-logo" src="data:image/png;base64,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" alt="SETTEPI">
+    <h1>Cabina SETTEPI</h1>
+    <p>Jose Hector Peregrina · GPS<br>Escribe tu PIN para entrar.</p>
+    <form id="pinForm">
+      <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="••••" aria-label="PIN de acceso" />
+      <div class="err" id="pinErr"></div>
+      <button class="btn primary block" type="submit">Entrar</button>
+    </form>
+  </div>
+</div>
+
+<div class="wrap hidden" id="app">
+  <div class="brandbar"><img src="data:image/png;base64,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" alt="SETTEPI"><div><div class="bt">Cabina SETTEPI</div><div class="bs">Jose Hector Peregrina · GPS</div></div></div>
+  <div class="statusbar">
+    <div class="row">
+      <span class="live-dot"><span class="dot" id="connDot"></span><span id="connText">Conectando con la base…</span></span>
+      <span class="status-note" id="lastSync">Sin sincronizar todavía</span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <div class="datepick">
+        <label for="fechaSel">Día</label>
+        <div class="daynav">
+          <button class="btn" id="prevDay" aria-label="Día anterior">‹</button>
+          <button class="btn" id="nextDay" aria-label="Día siguiente">›</button>
+        </div>
+        <input type="date" id="fechaSel" />
+        <button class="btn small" id="hoyBtn">Hoy</button>
+      </div>
+      <button class="btn small" id="refreshBtn">↻ Actualizar ahora</button>
+      <button class="btn small" id="soundBtn">🔊 Sonido activado</button>
+    </div>
+  </div>
+
+  <div id="sosBanner" role="alert"></div>
+  <div id="incBanner" role="alert"></div>
+  <div id="alertBanner" role="alert"></div>
+  <div id="avisoPantallaBanner" role="alert"></div>
+
+  <div class="poscard" id="posCard">
+    <div>
+      <div class="lab">Última posición de la unidad · <span id="posFechaLab">hoy</span></div>
+      <div class="big" id="posBig">Buscando reportes del taxista…</div>
+      <div class="sub" id="posSub">Cuando Carlos reporte desde su app, aquí verás dónde va y hace cuánto se actualizó.</div>
+    </div>
+    <a class="btn hidden" id="posMaps" href="#" target="_blank" rel="noopener">Ver en Maps</a>
+  </div>
+
+  <h2 class="sec">Mapa en vivo</h2>
+  <p class="sec-note">Las unidades sobre el mapa, como en el rastreo de ruta: pin con las placas de cada unidad en su última posición GPS reportada. Toca un pin para ver el detalle y abrirlo en Google Maps. El mapa se mueve solo cuando entra un reporte nuevo.</p>
+  <div id="liveMap" role="img" aria-label="Mapa con la posición actual del taxi y la Sprinter"></div>
+  <div class="btnrow"><button class="btn hidden" id="rutaOffBtn" type="button" onclick="quitarRuta()">Quitar ruta del mapa</button></div>
+  <p class="sec-note hidden" id="rutaInfo" style="font-size:1rem"></p>
+  <div class="mapstatus" id="mapStatus"></div>
+  <p class="sec-note" style="margin-top:14px">🚦 <b>Tráfico en vivo (TomTom) sobre este mismo mapa:</b> solo se pintan las vialidades con <b>congestión real</b> (amarillo/rojo) y aparecen los íconos de accidentes y cierres. Enciende o apaga cada capa con el botón de capas (esquina superior derecha del mapa).</p>
+
+  <h2 class="sec">Tablero</h2>
+  <p class="sec-note" id="boardNote">Paradas programadas del día contra la hora real en que cada usuario subió o bajó, según lo que reporta la app del taxista.</p>
+  <div class="grid" id="board"></div>
+
+
+  <h2 class="sec">Descargar PDF</h2>
+  <p class="sec-note">El PDF sale de la programación guardada en la base: por día y turno, tablas de ENTRADA y SALIDA con usuario, horario y liga «Abrir en Maps» de cada parada.</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0">
+      <button class="btn primary" id="pdfSemana">PDF semanal completo</button>
+      <button class="btn" id="pdfDia">PDF del día seleccionado</button>
+    </div>
+    <div class="msg" id="pdfMsg"></div>
+  </div>
+
+  <h2 class="sec">Rol por usuario</h2>
+  <p class="sec-note">La semana completa de cada colaborador según la programación guardada en la base (semana del día seleccionado): entrada y salida por día y turno, con la liga de su parada y su teléfono. Desde aquí mismo le avisas su rol por WhatsApp.</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0">
+      <button class="btn primary" id="rolBtn">Ver rol de la semana</button>
+    </div>
+    <div class="msg" id="rolMsg"></div>
+    <div id="rolList"></div>
+  </div>
+
+  <h2 class="sec">Avisos del turno</h2>
+  <p class="sec-note">Genera el aviso de un turno de un día con los nombres y horas de los usuarios, listo para copiar o para mandarlo por WhatsApp a cada usuario.</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0;align-items:center">
+      <input type="date" id="avisoFecha" aria-label="Día del aviso" />
+      <select id="avisoTurno" aria-label="Turno del aviso">
+        <option value="06:00-14:00">06:00-14:00</option>
+        <option value="14:00-22:00">14:00-22:00</option>
+        <option value="22:00-06:00">22:00-06:00</option>
+        <option value="CENTRAL">Turno Central</option>
+      </select>
+      <button class="btn primary" id="avisoGen">Generar aviso</button>
+    </div>
+    <textarea id="avisoText" spellcheck="false" placeholder="Aquí sale el texto del aviso del turno…" style="margin-top:10px"></textarea>
+    <div class="btnrow">
+      <button class="btn" id="avisoCopiar">Copiar texto</button>
+    </div>
+    <div class="wabtns" id="avisoBtns"></div>
+    <div class="msg" id="avisoMsg"></div>
+  </div>
+
+  <h2 class="sec">Avisos generales</h2>
+  <p class="sec-note">Escribe un aviso para todos y cópialo, o ábrelo directo en WhatsApp para compartirlo.</p>
+  <div class="panel">
+    <textarea id="genText" spellcheck="false" placeholder="Escribe aquí el aviso general…"></textarea>
+    <div class="btnrow">
+      <button class="btn" id="genCopiar">Copiar</button>
+      <button class="btn primary" id="genWA">Abrir en WhatsApp</button>
+    </div>
+    <div class="msg" id="genMsg"></div>
+  </div>
+
+  <h2 class="sec">Concentrado de la semana</h2>
+  <p class="sec-note">Un solo Excel con toda la programación de la semana que está en la base: cada parada con su dirección, teléfono del usuario y liga de Maps. Es el mismo concentrado que alimenta la app del taxista.</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0">
+      <button class="btn primary" id="concBtn">Descargar concentrado (Excel)</button>
+    </div>
+    <div class="msg" id="concMsg"></div>
+  </div>
+
+  <h2 class="sec">Cargar programación</h2>
+  <p class="sec-note">Pega filas CSV con encabezado y pulsa cargar: quedan guardadas en la base central, y la app del taxista y este monitor leen de ahí mismo.</p>
+  <div class="panel">
+    <textarea id="csvText" spellcheck="false" placeholder="fecha,turno,tipo,orden,usuario,hora_programada,lat,lng&#10;2026-12-14,06:00-14:00,ENTRADA,1,Nombre del usuario,04:30,19.0000,-98.0000"></textarea>
+    <div class="check">
+      <label><input type="checkbox" id="csvReplace" checked /> Borrar primero las filas que ya existan de esas fechas y volverlas a cargar</label>
+    </div>
+    <div class="btnrow">
+      <button class="btn primary" id="csvBtn">Cargar a la base</button>
+      <button class="btn" id="csvEjemplo">Ver ejemplo de una semana</button>
+    </div>
+    <p class="sample" style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px">¿La tienes en Excel? Súbela directo: la hoja debe traer las columnas <code>Fecha</code>, <code>Turno</code>, <code>Tipo</code>, <code>Orden</code>, <code>Usuario</code>, <code>Hora</code>, <code>Lat</code>, <code>Lng</code> (la misma plantilla que el CSV). Aplica la misma opción de borrar y recargar las fechas.</p>
+    <div class="btnrow" style="align-items:center">
+      <input type="file" id="xlsxFile" accept=".xlsx,.xls" aria-label="Archivo Excel de programación" />
+      <button class="btn primary" id="xlsxBtn">Cargar Excel a la base</button>
+      <button class="btn" id="xlsxPlantilla">Descargar plantilla Excel</button>
+    </div>
+    <p class="sample">Formato: <code>turno</code> como <code>06:00-14:00</code>, <code>14:00-22:00</code> o <code>22:00-06:00</code> · <code>tipo</code>: <code>ENTRADA</code> o <code>SALIDA</code> · <code>hora_programada</code> en 24 h (<code>04:30</code>). Si un nombre lleva coma, enciérralo entre comillas.</p>
+    <div class="msg" id="csvMsg"></div>
+  </div>
+
+  <h2 class="sec">Conductores y turnos</h2>
+  <p class="sec-note">Taxistas dados de alta en la base: su acceso a la app (usuario = placas sin guiones, contraseña = su apellido) y los recorridos que ve cada uno según los turnos que tenga asignados. Todo se guarda directo en la base.</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0">
+      <button class="btn" id="condRecargar">Recargar lista</button>
+    </div>
+    <div id="condList"><p class="empty">Cargando conductores…</p></div>
+    <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">
+      <div style="font-weight:700;font-size:1.05rem">Dar de alta un conductor</div>
+      <div class="btnrow" style="align-items:center">
+        <input type="text" id="ncNombre" placeholder="Nombre completo" aria-label="Nombre del conductor" />
+        <input type="text" id="ncPlacas" placeholder="Placas (ej. UDT635B)" aria-label="Placas del conductor" />
+        <input type="text" id="ncUnidad" placeholder="Unidad (ej. Taxi MG5 rojo)" aria-label="Unidad del conductor" />
+        <input type="text" id="ncClave" placeholder="Contraseña (su apellido)" aria-label="Contraseña del conductor" />
+      </div>
+      <div class="btnrow" id="ncTurnos" style="align-items:flex-end"></div>
+      <div class="btnrow">
+        <button class="btn primary" id="condAlta">Guardar conductor</button>
+      </div>
+    </div>
+    <div class="msg" id="condMsg"></div>
+  </div>
+
+  <h2 class="sec">Avisos al conductor</h2>
+  <p class="sec-note">El aviso se sobrepone en la pantalla de la app del conductor durante los segundos que elijas. Llega en cuanto la app lo consulta (cada 25 segundos y al abrirla).</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0;align-items:center">
+      <select id="avCond" aria-label="Conductor"></select>
+      <label style="display:flex;gap:6px;align-items:center">Duración (seg)
+        <input type="number" id="avSeg" value="12" min="5" max="60" style="width:76px" />
+      </label>
+    </div>
+    <div class="btnrow">
+      <button class="btn small" data-av-preset="Sal 10 minutos antes de tu primer servicio.">Sal 10 min antes</button>
+      <button class="btn small" data-av-preset="Llámame en cuanto puedas.">Llámame</button>
+      <button class="btn small" data-av-preset="Hay un cambio en tu recorrido: revisa tu app.">Cambio de recorrido</button>
+      <button class="btn small" data-av-preset="Recuerda cerrar tu recorrido al terminar.">Cierra tu recorrido</button>
+    </div>
+    <textarea id="avTexto" rows="3" placeholder="Escribe el aviso para el conductor…" style="width:100%"></textarea>
+    <div class="btnrow">
+      <button class="btn primary" id="avEnviar">Enviar aviso al conductor</button>
+    </div>
+    <div class="msg" id="avMsg"></div>
+    <div id="avEnviados"></div>
+  </div>
+
+  <h2 class="sec">Aviso en pantalla</h2>
+  <p class="sec-note">Publica un aviso fijo en la parte superior del Monitor y de la Cabina (ambos lo muestran). Queda visible hasta que lo quites.</p>
+  <div class="panel">
+    <textarea id="avPanTexto" rows="2" placeholder="Escribe el aviso que se verá en el Monitor y la Cabina…" style="width:100%"></textarea>
+    <div class="btnrow">
+      <button class="btn primary" id="avPanPublicar">Publicar aviso en pantalla</button>
+      <button class="btn" id="avPanQuitar">Quitar aviso</button>
+    </div>
+    <div class="msg" id="avPanMsg"></div>
+  </div>
+
+  <h2 class="sec">Avisar asignaciones</h2>
+  <p class="sec-note">Elige un día y un turno: genera el aviso personal de cada usuario con parada en ese turno (su hora de entrada y de salida según su rol) con botón de WhatsApp listo para enviar.</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0;align-items:center">
+      <input type="date" id="asigFecha" aria-label="Día de las asignaciones" />
+      <select id="asigTurno" aria-label="Turno de las asignaciones">
+        <option value="06:00-14:00">06:00-14:00</option>
+        <option value="14:00-22:00">14:00-22:00</option>
+        <option value="22:00-06:00">22:00-06:00</option>
+      </select>
+      <button class="btn primary" id="asigGen">Generar avisos</button>
+      <button class="btn" id="asigCopiar">Copiar todos</button>
+    </div>
+    <div id="asigList"></div>
+    <div class="msg" id="asigMsg"></div>
+  </div>
+
+  <h2 class="sec">Bitácoras de cierre</h2>
+  <p class="sec-note">Cada recorrido que el taxista cierra en su app deja aquí su registro con los kilómetros reales y la duración. Se muestra por día: usa el calendario para consultar otra fecha.</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0;align-items:center">
+      <label class="s" for="bitFecha">Día:</label>
+      <input type="date" id="bitFecha">
+    </div>
+    <div class="bit-scroll">
+      <table class="bit">
+        <thead><tr><th>Fecha</th><th>Turno</th><th>Recorrido</th><th>Km totales</th><th>Duración</th><th>Inicio → cierre</th><th>Mapa</th></tr></thead>
+        <tbody id="bitBody"><tr><td colspan="7">Cargando bitácoras…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <h2 class="sec">Historial de incidencias</h2>
+  <p class="sec-note">Cada incidencia que reporta el conductor se guarda en la base con su fecha, hora y ubicación: queda el registro día por día y no se borra. Aquí ves el historial completo.</p>
+  <div class="panel">
+    <div class="bit-scroll">
+      <table class="bit">
+        <thead><tr><th>Fecha</th><th>Hora</th><th>Incidencia</th><th>Unidad</th><th>Ubicación</th></tr></thead>
+        <tbody id="incHistBody"><tr><td colspan="5">Cargando historial…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="toolbar">
+      <button class="btn primary" id="incHistXlsx" type="button">Descargar historial (Excel)</button>
+      <button class="btn" id="incHistCsv" type="button">Descargar historial (CSV)</button>
+    </div>
+    <div class="btnrow" style="align-items:center">
+      <span class="s"><b>Descarga por fechas</b> (incidencias y alertas, de 1 día a 1 mes):</span>
+      <input type="date" id="rgDesde">
+      <input type="date" id="rgHasta">
+      <button class="btn primary" id="rgXlsx" type="button">Descargar rango (Excel)</button>
+      <button class="btn" id="rgCsv" type="button">Descargar rango (CSV)</button>
+      <span class="s" id="rgMsg"></span>
+    </div>
+    <div class="btnrow" style="align-items:center">
+      <span class="s"><b>Reporte completo del rango</b> (viajes + incidencias):</span>
+      <button class="btn primary" id="repXlsx" type="button">Descargar viajes e incidencias (Excel)</button>
+      <button class="btn" id="repCsv" type="button">Descargar viajes e incidencias (CSV)</button>
+      <span class="s" id="repMsg"></span>
+    </div>
+  </div>
+
+  <footer>
+    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos.
+  </footer>
+</div>
+
+<script>
+"use strict";
+/* ================= Configuración ================= */
+var SUPA_URL = "https://chbvnilcncarxzultyxr.supabase.co";
+var SUPA_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNoYnZuaWxjbmNhcnh6dWx0eXhyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2NTI3MjQsImV4cCI6MjExMjIyODcyNH0.gaWlERFyJW5VDmix8mv0Fz5mX0RgtdNy1glIjpDlkKM";
+var PIN_OK = "__SOLO_CABINA__";
+var PIN_MON = "2027"; /* vista espejo de monitoreo */
+var TZ = "America/Mexico_City";
+var TURNOS = ["06:00-14:00","14:00-22:00","22:00-06:00"];
+var UNIDADES = [
+  { id:"taxi", placas:"UDT635B", conductor:"Carlos Ferman", apellido:"Ferman", tipo:"Taxi", color:"#0284c7", halo:"rgba(2,132,199,.35)" },
+  { id:"sprinter", placas:"81RC2V", conductor:"Vicente", apellido:"Vicente", tipo:"Sprinter", color:"#16a34a", halo:"rgba(22,163,74,.35)" }
+];
+var PLANTA = { lat: 19.220867, lng: -97.753045 };
+var FALLBACK_PROG = [{"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Ercik Garcia Diaz", "hora_programada": "04:28", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Erick Fernando Zenteno González", "hora_programada": "04:49", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Erick Fernando Zenteno González", "hora_programada": "15:10", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Ercik Garcia Diaz", "hora_programada": "15:31", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "12:24", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Brandow Rivera Santos", "hora_programada": "12:44", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Brandow Rivera Santos", "hora_programada": "23:15", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "23:35", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "20:00", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "07:59", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Isaac Santos", "hora_programada": "04:24", "lat": 18.966725, "lng": -98.2420456}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Ercik Garcia Diaz", "hora_programada": "04:51", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Ercik Garcia Diaz", "hora_programada": "15:08", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Isaac Santos", "hora_programada": "15:35", "lat": 18.966725, "lng": -98.2420456}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "12:37", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Erick Fernando Zenteno González", "hora_programada": "12:49", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Erick Fernando Zenteno González", "hora_programada": "23:10", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "23:22", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "20:00", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "07:59", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "04:26", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Ercik Garcia Diaz", "hora_programada": "04:51", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Ercik Garcia Diaz", "hora_programada": "15:08", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "15:33", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Brandow Rivera Santos", "hora_programada": "12:33", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "13:32", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "22:28", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Brandow Rivera Santos", "hora_programada": "23:30", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "20:09", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "07:50", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "04:48", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "05:36", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "14:23", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "15:11", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Erick Fernando Zenteno González", "hora_programada": "12:31", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "13:32", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "22:28", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Erick Fernando Zenteno González", "hora_programada": "23:37", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "20:24", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Brandow Rivera Santos", "hora_programada": "20:44", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "Brandow Rivera Santos", "hora_programada": "07:15", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "07:35", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "04:48", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "05:36", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "14:23", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "15:11", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Erick Fernando Zenteno González", "hora_programada": "12:31", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "13:32", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "22:28", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Erick Fernando Zenteno González", "hora_programada": "23:37", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "20:00", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "07:59", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "04:48", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "05:36", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "14:23", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "15:11", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Erick Fernando Zenteno González", "hora_programada": "12:31", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "13:32", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "22:28", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Erick Fernando Zenteno González", "hora_programada": "23:37", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "20:00", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "07:59", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "04:31", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "04:45", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "15:14", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "15:28", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Erick Fernando Zenteno González", "hora_programada": "12:31", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "13:32", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "22:28", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Erick Fernando Zenteno González", "hora_programada": "23:37", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "20:00", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "07:59", "lat": 19.117518, "lng": -98.2991643}];
+var DIAS = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
+var MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+
+/* ================= Estado ================= */
+var state = { fecha: null, prog: [], eventos: [], progSource: "base", connOk: false, lastSync: null, posiciones: null, map: null, markers: {}, mapFitted: false };
+
+/* ================= Utilidades ================= */
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+function pad(n){ return (n<10?"0":"")+n; }
+function todayISO(){
+  var parts = new Intl.DateTimeFormat("en-CA",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  return parts; /* en-CA da YYYY-MM-DD */
+}
+function shiftISO(iso, days){
+  var d = new Date(iso+"T12:00:00"); d.setDate(d.getDate()+days);
+  return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+}
+function fechaLinda(iso){
+  var d = new Date(iso+"T12:00:00");
+  return DIAS[d.getDay()]+" "+d.getDate()+" de "+MESES[d.getMonth()]+" de "+d.getFullYear();
+}
+function horaDe(isoTs){
+  if(!isoTs) return "—";
+  try{ return new Intl.DateTimeFormat("es-MX",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(isoTs)); }
+  catch(e){ var d=new Date(isoTs); return pad(d.getHours())+":"+pad(d.getMinutes()); }
+}
+function haceTexto(isoTs){
+  if(!isoTs) return "";
+  var min = Math.max(0, Math.round((Date.now()-new Date(isoTs).getTime())/60000));
+  if(min<1) return "hace menos de 1 min";
+  if(min<60) return "hace "+min+" min";
+  var h = Math.floor(min/60), r = min%60;
+  if(h<24) return "hace "+h+" h"+(r?" "+r+" min":"");
+  return "hace "+Math.floor(h/24)+" día(s)";
+}
+function mapsLink(lat,lng){ return "https://www.google.com/maps/search/?api=1&query="+lat+","+lng; }
+function minsDe(hhmm){ if(!hhmm) return null; var p=String(hhmm).split(":"); return parseInt(p[0],10)*60+parseInt(p[1]||"0",10); }
+function showMsg(el, text, ok){ el.textContent = text; el.className = "msg show "+(ok?"ok":"err"); }
+
+/* ================= Supabase REST ================= */
+function supaFetch(path, opts){
+  opts = opts || {};
+  var headers = { "apikey": SUPA_KEY, "Authorization": "Bearer "+SUPA_KEY, "Content-Type": "application/json" };
+  if(opts.headers) for(var k in opts.headers) headers[k]=opts.headers[k];
+  return fetch(SUPA_URL+"/rest/v1/"+path, { method: opts.method||"GET", headers: headers, body: opts.body||undefined })
+    .then(function(res){
+      if(!res.ok){
+        return res.text().then(function(t){
+          var msg = t; try{ var j=JSON.parse(t); msg = j.message||t; }catch(e){}
+          var err = new Error(msg); err.status = res.status; throw err;
+        });
+      }
+      if(res.status===204) return null;
+      var ct = res.headers.get("content-type")||"";
+      return ct.indexOf("json")>=0 ? res.json() : res.text();
+    });
+}
+function fetchProg(fecha){
+  return supaFetch("programacion?select=*&fecha=eq."+fecha+"&order=turno.asc,tipo.asc,orden.asc");
+}
+function fetchProgRango(desde, hasta){
+  return supaFetch("programacion?select=*&fecha=gte."+desde+"&fecha=lte."+hasta+"&order=fecha.asc,turno.asc,tipo.asc,orden.asc");
+}
+function fetchEventos(fecha){
+  return supaFetch("eventos?select=*&fecha=eq."+fecha+"&order=created_at.asc");
+}
+function fetchCierres(){
+  return supaFetch("eventos?select=*&tipo_evento=eq.CIERRE&order=created_at.desc&limit=60");
+}
+
+/* ================= Carga y render ================= */
+function setConn(ok, nota){
+  state.connOk = ok;
+  $("connDot").className = "dot "+(ok?"on":"err");
+  $("connText").textContent = ok ? "En vivo · conectado a la base" : "Sin conexión con la base";
+  if(nota) $("connText").textContent += " — "+nota;
+}
+function markSync(){
+  state.lastSync = new Date();
+  $("lastSync").textContent = "Última actualización: "+new Intl.DateTimeFormat("es-MX",{timeZone:TZ,hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(state.lastSync)+" h";
+}
+
+function loadDay(){
+  var fecha = state.fecha;
+  var pProg = fetchProg(fecha).then(function(rows){
+    if(rows && rows.length){ state.prog = rows; state.progSource = "base"; }
+    else {
+      var fb = FALLBACK_PROG.filter(function(r){ return r.fecha===fecha; });
+      state.prog = fb; state.progSource = fb.length ? "respaldo" : "base";
+    }
+    return true;
+  }).catch(function(e){
+    var fb = FALLBACK_PROG.filter(function(r){ return r.fecha===fecha; });
+    state.prog = fb; state.progSource = fb.length ? "respaldo" : "base";
+    throw e;
+  });
+  var pEv = fetchEventos(fecha).then(function(rows){ state.eventos = rows||[]; return true; })
+    .catch(function(e){ state.eventos = []; throw e; });
+  return Promise.allSettled([pProg, pEv]).then(function(res){
+    var ok = res[0].status==="fulfilled" || res[1].status==="fulfilled";
+    var bothBad = res[0].status==="rejected" && res[1].status==="rejected";
+    if(bothBad){
+      var m = (res[0].reason && res[0].reason.message) || "";
+      setConn(false, /permission denied/i.test(m) ? "la base aún no da permiso de lectura a esta página" : "reintentando cada 30 s");
+    } else setConn(true);
+    markSync();
+    renderBoard(); renderPos(); renderSos(); renderIncidencias(); renderAlertasUbic(); renderAvisoPantalla(); checarSonidos(); renderAvEnviados();
+    loadMapPositions();
+  });
+}
+
+function eventosDe(turno, tipoEvento){
+  return state.eventos.filter(function(e){ return e.turno===turno && (!tipoEvento || e.tipo_evento===tipoEvento); });
+}
+
+/* Asigna eventos SUBIO a paradas: ENTRADA consume primero, luego SALIDA (mismo turno y usuario). */
+function mapaReales(){
+  var usados = {}, reales = {};
+  var ordenRec = ["ENTRADA","SALIDA"];
+  ordenRec.forEach(function(tipo){
+    state.prog.filter(function(p){ return p.tipo===tipo; }).forEach(function(p){
+      var ev = null;
+      if(p.usuario==="PLANTA AUDI"){
+        if(tipo==="ENTRADA") ev = eventosDe(p.turno,"LLEGO_PLANTA")[0] || null;
+        else ev = eventosDe(p.turno,"INICIO").filter(function(e){ return !usados[e.id]; })[0] || null;
+      } else {
+        var cand = eventosDe(p.turno,"SUBIO").filter(function(e){ return e.usuario===p.usuario && !usados[e.id]; });
+        ev = cand[0] || null;
+      }
+      if(ev){ usados[ev.id]=true; reales[p.turno+"|"+tipo+"|"+p.orden]=ev; }
+    });
+  });
+  return reales;
+}
+
+function kmDeRecorrido(turno){
+  var evs = state.eventos.filter(function(e){ return e.turno===turno && e.km!=null; });
+  if(!evs.length) return null;
+  var cierre = evs.filter(function(e){ return e.tipo_evento==="CIERRE"; });
+  var pool = cierre.length?cierre:evs;
+  return pool[pool.length-1].km;
+}
+function ultimoGPS(turno){
+  var evs = state.eventos.filter(function(e){ return e.lat!=null && e.lng!=null && (!turno || e.turno===turno); });
+  return evs.length ? evs[evs.length-1] : null;
+}
+
+/* ================= Mapa en vivo ================= */
+/* La unidad de cada evento se identifica por las placas en la nota («Unidad UDT635B…»);
+   si la nota no las trae, se respalda con el conductor mencionado o con el turno/día. */
+function unidadDeEvento(e){
+  var bruto = ((e && e.nota) || "") + " " + ((e && e.usuario) || "");
+  var norm = bruto.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if(norm.indexOf("UDT635B")>=0) return "taxi";
+  if(norm.indexOf("81RC2V")>=0) return "sprinter";
+  var up = bruto.toUpperCase();
+  if(up.indexOf("VICENTE")>=0 || up.indexOf("SPRINTER")>=0) return "sprinter";
+  if(up.indexOf("CARLOS")>=0 || up.indexOf("FERMAN")>=0) return "taxi";
+  var f = (e && e.fecha) || state.fecha || "";
+  var dow = null;
+  if(f) dow = new Date(f+"T12:00:00").getDay();
+  if(dow===0 || dow===6) return "sprinter"; /* sáb–dom la Sprinter cubre los tres turnos */
+  if(e && e.turno==="22:00-06:00") return "sprinter"; /* entre semana, la noche es de la Sprinter */
+  return "taxi";
+}
+function posicionesPorUnidad(candidatos){
+  /* Una unidad SOLO se muestra si está CONECTADA: su evento INICIO/CIERRE más
+     reciente es un INICIO (recorrido abierto). Al cerrar, su pin desaparece. */
+  var pos = { taxi: null, sprinter: null };
+  var ordenados = (candidatos||[]).slice().sort(function(a,b){ return new Date(b.created_at) - new Date(a.created_at); });
+  var estado = {}; /* unitId -> true si el INICIO/CIERRE más reciente es INICIO */
+  ordenados.forEach(function(e){
+    if(!e) return;
+    var u = unidadDeEvento(e);
+    if((e.tipo_evento==="INICIO" || e.tipo_evento==="CIERRE") && estado[u]===undefined){
+      estado[u] = (e.tipo_evento==="INICIO");
+    }
+  });
+  ordenados.forEach(function(e){
+    if(!e || e.lat==null || e.lng==null) return;
+    var u = unidadDeEvento(e);
+    if(!estado[u]) return; /* no conectada: no se muestra */
+    if(!pos[u]) pos[u] = e;
+  });
+  return pos;
+}
+function loadMapPositions(){
+  return supaFetch("eventos?select=*&lat=not.is.null&lng=not.is.null&order=created_at.desc&limit=600")
+    .then(function(rows){ state.posiciones = posicionesPorUnidad(rows||[]); renderMap(); })
+    .catch(function(){ state.posiciones = posicionesPorUnidad(state.eventos); renderMap(); });
+}
+var VAN_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#fff" d="M5.2 3.5h13.6c.7 0 1.2.5 1.2 1.2v10.6c0 .5-.2 1-.6 1.3v2.2c0 .7-.5 1.2-1.2 1.2h-.5c-.7 0-1.2-.5-1.2-1.2v-1.3H7.5v1.3c0 .7-.5 1.2-1.2 1.2h-.5c-.7 0-1.2-.5-1.2-1.2v-2.2c-.4-.3-.6-.8-.6-1.3V4.7c0-.7.5-1.2 1.2-1.2Zm1.3 2.2v4.6h11V5.7h-11ZM8.2 14.6a1.35 1.35 0 1 0 0-2.7 1.35 1.35 0 0 0 0 2.7Zm7.6 0a1.35 1.35 0 1 0 0-2.7 1.35 1.35 0 0 0 0 2.7Z"/></svg>';
+function markerIcon(u){
+  return L.divIcon({
+    className: "unit-wrap",
+    html: '<div class="unit-marker"><div class="unit-pin" style="--ring:'+u.color+';--halo:'+u.halo+'">'+VAN_SVG+'</div><div class="unit-label">'+esc(u.placas)+'<div class="unit-ap">'+esc(u.apellido||'')+'</div></div></div>',
+    iconSize: [66,68], iconAnchor: [23,54], popupAnchor: [12,-50]
+  });
+}
+function popupHtml(u, ev){
+  var h = '<div class="pop"><div class="pop-t">'+esc(u.tipo)+' · '+esc(u.placas)+'</div>'+
+    '<div>Conductor: <b>'+esc(u.conductor)+'</b></div>'+
+    '<div>Último reporte: '+esc(ev.tipo_evento || "GPS")+' · '+esc(horaDe(ev.created_at))+' h ('+esc(haceTexto(ev.created_at))+')</div>';
+  if(ev.turno) h += '<div>Turno: '+esc(ev.turno)+'</div>';
+  if(ev.km!=null) h += '<div>'+Number(ev.km).toFixed(1)+' km acumulados</div>';
+  h += '<div style="margin-top:6px"><a href="'+esc(mapsLink(ev.lat, ev.lng))+'" target="_blank" rel="noopener">Abrir en Google Maps</a></div></div>';
+  return h;
+}
+function renderMapFallback(){
+  var el = $("liveMap");
+  if(!el || state.map) return;
+  /* Sin Leaflet, se muestra la posición más reciente en un mapa de Google embebido:
+     el posicionamiento se ve aunque la librería del mapa no haya cargado. */
+  var best = null;
+  if(state.posiciones){
+    UNIDADES.forEach(function(u){
+      var ev = state.posiciones[u.id];
+      if(ev && (!best || new Date(ev.created_at) > new Date(best.created_at))) best = ev;
+    });
+  }
+  if(best){
+    el.innerHTML = '<iframe title="Mapa con la última posición reportada" src="https://www.google.com/maps?q='+Number(best.lat)+','+Number(best.lng)+'&z=15&output=embed" loading="lazy"></iframe>';
+  } else {
+    el.innerHTML = '<div class="map-fallback">El mapa no cargó (revisa tu conexión). Las posiciones siguen disponibles en la lista de abajo y en «Ver en Maps» de la tarjeta superior.</div>';
+  }
+}
+var leafletRetryStarted = false;
+function loadLeafletAlt(){
+  if(leafletRetryStarted || window.L) return;
+  leafletRetryStarted = true;
+  var css = document.createElement("link");
+  css.rel = "stylesheet"; css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+  document.head.appendChild(css);
+  var s = document.createElement("script");
+  s.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+  s.onload = function(){ initMap(); renderMap(); };
+  s.onerror = function(){ renderMapFallback(); };
+  document.body.appendChild(s);
+}
+function initMap(){
+  if(state.map) return;
+  if(!window.L){ loadLeafletAlt(); renderMapFallback(); return; }
+  var el = $("liveMap"); if(!el) return;
+  el.innerHTML = "";
+  state.map = L.map("liveMap").setView([19.13, -97.99], 10); /* entre Puebla y Planta Audi */
+  var wm = L.DomUtil.create("div", "map-wm", el); wm.innerHTML = "JHPH <span>SETTEPI</span>";
+  var TTKEY = "FcW5vPpgk2ftNGeilnGsjHiJHAKjSG0F";
+  var baseLimpio = L.tileLayer("https://api.tomtom.com/map/1/tile/basic/main/{z}/{x}/{y}.png?key=" + TTKEY, { maxZoom: 19, attribution: "Mapa \u00A9 TomTom" }).addTo(state.map);
+  var baseClasico = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" });
+  var capaFlujo = L.tileLayer("https://api.tomtom.com/traffic/map/4/tile/flow/relative-delay/{z}/{x}/{y}.png?key=" + TTKEY, { maxZoom: 19, opacity: 0.85, attribution: "Tráfico © TomTom" });
+  var capaInc = L.tileLayer("https://api.tomtom.com/traffic/map/4/tile/incidents/s0/{z}/{x}/{y}.png?key=" + TTKEY, { maxZoom: 19, attribution: "Incidentes © TomTom" });
+  capaFlujo.addTo(state.map); capaInc.addTo(state.map);
+  L.control.layers({ "Mapa limpio (tipo Google)": baseLimpio, "Mapa clasico OSM": baseClasico }, { "🚦 Tráfico (solo congestiones)": capaFlujo, "⚠️ Accidentes e incidentes": capaInc }, { collapsed: false }).addTo(state.map);
+  var plantaIcon = L.divIcon({ className: "planta-wrap", html: '<div class="planta-pin">AUDI</div>', iconSize: [44,22], iconAnchor: [22,11] });
+  L.marker([PLANTA.lat, PLANTA.lng], { icon: plantaIcon }).addTo(state.map)
+    .bindPopup('<div class="pop"><div class="pop-t">Planta Audi</div><div>Destino de los recorridos.</div><div style="margin-top:6px"><a href="'+esc(mapsLink(PLANTA.lat, PLANTA.lng))+'" target="_blank" rel="noopener">Abrir en Google Maps</a></div></div>');
+  setTimeout(function(){ if(state.map) state.map.invalidateSize(); }, 300);
+}
+function renderMapStatus(){
+  var box = $("mapStatus"); if(!box) return;
+  box.innerHTML = UNIDADES.map(function(u){
+    var ev = state.posiciones ? state.posiciones[u.id] : null;
+    var s = ev
+      ? esc(ev.tipo_evento || "GPS")+' · '+esc(horaDe(ev.created_at))+' h · '+esc(haceTexto(ev.created_at))+' · '+Number(ev.lat).toFixed(5)+', '+Number(ev.lng).toFixed(5)
+      : "Sin conexión — la unidad se muestra en el mapa solo mientras el conductor tenga un recorrido abierto en su app.";
+    return '<div class="unitrow"><span class="swatch" style="border:3px solid '+u.color+';box-shadow:0 0 0 3px '+u.halo+'"></span>'+
+      '<span class="who"><span class="t">'+esc(u.tipo)+' '+esc(u.placas)+'</span><br><span class="t" style="font-size:.95rem">'+esc(u.apellido||'')+'</span><br><span class="s">'+s+'</span></span>'+
+      (ev ? '<a href="'+esc(mapsLink(ev.lat, ev.lng))+'" target="_blank" rel="noopener">Ver en Maps</a>' : '')+
+      (recorridoAbierto(u.id) && !window.MONITOREO ? '<button class="btn" type="button" style="margin-left:8px" onclick="cerrarRecorridoUnidad(\''+u.id+'\')">Cerrar recorrido</button>' : '')+
+      '</div>';
+  }).join("");
+}
+function renderMap(){
+  renderMapStatus();
+  if(!window.L){ loadLeafletAlt(); renderMapFallback(); return; }
+  initMap();
+  if(!state.map) return;
+  var bounds = [];
+  UNIDADES.forEach(function(u){
+    var ev = state.posiciones ? state.posiciones[u.id] : null;
+    if(ev){
+      var latlng = [Number(ev.lat), Number(ev.lng)];
+      bounds.push(latlng);
+      if(state.markers[u.id]){
+        state.markers[u.id].setLatLng(latlng);
+        state.markers[u.id].setIcon(markerIcon(u));
+        state.markers[u.id].setPopupContent(popupHtml(u, ev));
+      } else {
+        state.markers[u.id] = L.marker(latlng, { icon: markerIcon(u) }).addTo(state.map).bindPopup(popupHtml(u, ev));
+      }
+    } else if(state.markers[u.id]){
+      state.map.removeLayer(state.markers[u.id]);
+      delete state.markers[u.id];
+    }
+  });
+  if(bounds.length){
+    /* Encuadra la primera vez y reencuadra siempre que un pin quede fuera de la
+       vista actual: los pines nunca quedan escondidos fuera de pantalla. */
+    var view = null;
+    try{ view = state.map.getBounds(); }catch(e){}
+    var fuera = !view || bounds.some(function(b){ return !view.contains(b); });
+    if(!state.mapFitted || fuera){
+      state.mapFitted = true;
+      if(bounds.length===1) state.map.setView(bounds[0], 13);
+      else state.map.fitBounds(bounds, { padding: [55,55], maxZoom: 13 });
+      setTimeout(function(){ if(state.map) state.map.invalidateSize(); }, 250);
+    }
+  }
+}
+
+var audioCtx = null, sonidoOn = true, seenAlerts = null;
+function initAudio(){
+  if(!audioCtx){ try{ audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
+  if(audioCtx && audioCtx.state==="suspended"){ audioCtx.resume(); }
+}
+document.addEventListener("pointerdown", initAudio);
+function beep(freq, t0, dur){
+  if(!audioCtx || !sonidoOn) return;
+  var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = "sine"; o.frequency.value = freq;
+  var t = audioCtx.currentTime + t0;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.25, t+0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(t); o.stop(t+dur+0.05);
+}
+function sonar(tipo){
+  if(!sonidoOn) return;
+  initAudio(); if(!audioCtx) return;
+  if(tipo==="SOS"){ for(var i=0;i<4;i++){ beep(880, i*0.38, 0.22); beep(622, i*0.38+0.19, 0.16); } }
+  else if(tipo==="ALERTA_UBICACION"){ beep(520,0,0.18); beep(520,0.28,0.18); beep(784,0.56,0.28); }
+  else if(tipo==="CONEXION"){ beep(659,0,0.16); beep(880,0.18,0.22); beep(1175,0.40,0.30); }
+  else { beep(784,0,0.15); beep(784,0.25,0.15); }
+}
+function checarSonidos(){
+  var tipos = { "SOS":1, "INCIDENCIA":1, "ALERTA_UBICACION":1, "INICIO":1 };
+  var actuales = state.eventos.filter(function(e){ return tipos[e.tipo_evento]; });
+  if(seenAlerts === null){ seenAlerts = {}; actuales.forEach(function(e){ seenAlerts[e.id]=1; }); return; }
+  var nuevos = actuales.filter(function(e){ return !seenAlerts[e.id]; });
+  if(!nuevos.length) return;
+  nuevos.forEach(function(e){ seenAlerts[e.id]=1; });
+  if(nuevos.some(function(e){ return e.tipo_evento==="SOS"; })) sonar("SOS");
+  else if(nuevos.some(function(e){ return e.tipo_evento==="ALERTA_UBICACION"; })) sonar("ALERTA_UBICACION");
+  else if(nuevos.some(function(e){ return e.tipo_evento==="INCIDENCIA"; })) sonar("INCIDENCIA");
+  else sonar("CONEXION");
+}
+function renderSos(){
+  var sos = state.eventos.filter(function(e){ return e.tipo_evento==="SOS"; });
+  var b = $("sosBanner");
+  if(!sos.length){ b.className=""; b.innerHTML=""; return; }
+  var last = sos[sos.length-1];
+  b.className = "show";
+  b.innerHTML = '<span class="t">⚠ SOS del taxista</span><br>Reportado a las '+esc(horaDe(last.created_at))+
+    (last.lat!=null ? ' · <a href="'+esc(mapsLink(last.lat,last.lng))+'" target="_blank" rel="noopener">Ver ubicación en Maps</a>' : '')+
+    (last.nota ? '<br>'+esc(last.nota) : '');
+}
+
+function renderAlertasUbic(){
+  var al = state.eventos.filter(function(e){ return e.tipo_evento==="ALERTA_UBICACION"; });
+  var b = $("alertBanner");
+  if(!al.length){ b.className=""; b.innerHTML=""; return; }
+  b.className = "show";
+  var html = '<span class="t">\uD83D\uDEA8 Alertas de ubicación ('+al.length+')</span>';
+  al.slice().reverse().forEach(function(e){
+    html += '<div class="inc-item">'+esc(horaDe(e.created_at))+' h \u00b7 '+esc(e.nota||"Alerta de ubicación")+
+      (e.lat!=null ? ' \u00b7 <a href="'+esc(mapsLink(e.lat,e.lng))+'" target="_blank" rel="noopener">Ver ubicación en Maps</a>' : '')+
+      '</div>';
+  });
+  b.innerHTML = html;
+}
+function renderIncidencias(){
+  var inc = state.eventos.filter(function(e){ return e.tipo_evento==="INCIDENCIA"; });
+  var b = $("incBanner");
+  if(!inc.length){ b.className=""; b.innerHTML=""; return; }
+  b.className = "show";
+  var html = '<span class="t">\u26A0 Incidencias de trayecto ('+inc.length+')</span>';
+  inc.slice().reverse().forEach(function(e){
+    var detalle = e.nota ? e.nota.replace(/^Incidencia de trayecto:\s*/,"") : "Incidencia";
+    html += '<div class="inc-item">'+esc(horaDe(e.created_at))+' h \u00b7 '+esc(detalle)+
+      (e.lat!=null ? ' \u00b7 <a href="'+esc(mapsLink(e.lat,e.lng))+'" target="_blank" rel="noopener">Ver ubicaci\u00f3n en Maps</a>' : '')+
+      '</div>';
+  });
+  b.innerHTML = html;
+}
+
+function renderAvisoPantalla(){
+  var b = $("avisoPantallaBanner");
+  var avs = state.eventos.filter(function(e){ return e.tipo_evento==="AVISO_PANTALLA"; });
+  if(!avs.length){ b.className=""; b.innerHTML=""; return; }
+  var last = avs[avs.length-1];
+  var msg = last.nota || ""; try{ msg = JSON.parse(msg).msg || ""; }catch(x){}
+  if(!msg){ b.className=""; b.innerHTML=""; return; }
+  b.className = "show";
+  b.innerHTML = '<span class="t">\uD83D\uDCE2 Aviso</span><br>' + esc(msg) + '<br><span style="font-weight:400;font-size:.85em">Publicado a las ' + esc(horaDe(last.created_at)) + ' h</span>';
+}
+
+/* ===== Cerrar recorrido desde el monitor + ruta recorrida en el mapa ===== */
+function recorridoAbierto(unitId){
+  var abierto = null;
+  (state.eventos || []).forEach(function(e){
+    if(unidadDeEvento(e) !== unitId) return;
+    if(e.tipo_evento === "INICIO"){
+      var m = String(e.nota || "").match(/ENTRADA|SALIDA/i);
+      abierto = { turno: e.turno || "", tipo: m ? m[0].toUpperCase() : "ENTRADA", inicio: e };
+    } else if(e.tipo_evento === "CIERRE"){
+      var m2 = String(e.nota || "").match(/ENTRADA|SALIDA/i);
+      if(abierto && e.turno === abierto.turno && (!m2 || m2[0].toUpperCase() === abierto.tipo)) abierto = null;
+    }
+  });
+  return abierto;
+}
+function cerrarRecorridoUnidad(unitId){
+  var u = UNIDADES.filter(function(x){ return x.id === unitId; })[0];
+  var ab = recorridoAbierto(unitId);
+  if(!u || !ab){ alert("Esa unidad no tiene un recorrido abierto en este día."); return; }
+  if(!confirm("¿Cerrar el recorrido " + ab.tipo + " (" + ab.turno + ") de " + u.tipo + " " + u.placas + " (" + u.conductor + ")?\n\nQueda cerrado en la base con la hora actual, igual que si lo cerrara el conductor en su app.")) return;
+  var evs = (state.eventos || []).filter(function(e){ return unidadDeEvento(e) === unitId && e.km != null; });
+  var km = evs.length ? Number(evs[evs.length - 1].km) : 0;
+  var pos = state.posiciones ? state.posiciones[unitId] : null;
+  var body = { fecha: state.fecha, turno: ab.turno, tipo_evento: "CIERRE", usuario: null,
+    lat: pos ? Number(pos.lat) : null, lng: pos ? Number(pos.lng) : null, km: km,
+    nota: "Cierre de recorrido " + ab.tipo + " · Unidad " + u.placas + " (" + u.conductor + ") · km totales " + km.toFixed(2) + " · cerrado desde el monitor" };
+  supaFetch("eventos", { method: "POST", headers: { "Content-Type": "application/json", "Prefer": "return=minimal" }, body: JSON.stringify(body) })
+    .then(function(){ alert("Recorrido cerrado: " + u.tipo + " " + u.placas + " · " + ab.tipo + " " + ab.turno); loadDay(); loadCierres(); })
+    .catch(function(){ alert("No se pudo cerrar el recorrido (revisa la conexión e inténtalo de nuevo)."); });
+}
+var rutaLayer = null;
+function quitarRuta(){
+  if(rutaLayer && state.map){ state.map.removeLayer(rutaLayer); }
+  rutaLayer = null;
+  var b = $("rutaOffBtn"); if(b) b.classList.add("hidden");
+  var ri = $("rutaInfo"); if(ri) ri.classList.add("hidden");
+}
+function verRecorrido(cierreId){
+  var c = (state.cierresRows || []).filter(function(e){ return String(e.id) === String(cierreId); })[0];
+  if(!c){ alert("No se encontró ese cierre."); return; }
+  var unidad = unidadDeEvento(c);
+  var u = UNIDADES.filter(function(x){ return x.id === unidad; })[0] || UNIDADES[0];
+  var tipoC = (String(c.nota || "").match(/ENTRADA|SALIDA/i) || [""])[0].toUpperCase();
+  supaFetch("eventos?select=*&fecha=eq." + encodeURIComponent(c.fecha || "") + "&order=created_at.asc&limit=3000")
+    .then(function(rows){
+      rows = rows || [];
+      var cierreT = new Date(c.created_at).getTime();
+      var inicio = null;
+      rows.forEach(function(e){
+        if(unidadDeEvento(e) !== unidad || e.turno !== c.turno) return;
+        if(e.tipo_evento === "INICIO" && new Date(e.created_at).getTime() <= cierreT){
+          var m = String(e.nota || "").match(/ENTRADA|SALIDA/i);
+          if(!tipoC || (m && m[0].toUpperCase() === tipoC)) inicio = e;
+        }
+      });
+      var desde = inicio ? new Date(inicio.created_at).getTime() : 0;
+      var pts = rows.filter(function(e){
+        var t = new Date(e.created_at).getTime();
+        return unidadDeEvento(e) === unidad && e.lat != null && e.lng != null && t >= desde && t <= cierreT;
+      }).map(function(e){ return [Number(e.lat), Number(e.lng)]; });
+      if(pts.length < 2){ alert("Este servicio no tiene posiciones GPS suficientes para dibujar el recorrido (pudo ser una prueba sin movimiento)."); return; }
+      if(!window.L || !state.map){ alert("El mapa no está disponible en este momento."); return; }
+      quitarRuta();
+      var durMin = inicio ? Math.round((cierreT - desde) / 60000) : null;
+      var kmApp = (c.km != null) ? Number(c.km) : null;
+      var marcas = [];
+      rows.forEach(function(e){
+        var t = new Date(e.created_at).getTime();
+        if(unidadDeEvento(e) !== unidad || e.lat == null || e.lng == null || t < desde || t > cierreT) return;
+        if(e.tipo_evento !== "SUBIO" && e.tipo_evento !== "LLEGO_PLANTA") return;
+        var acc = /Bajó/i.test(e.nota || "") ? "Bajó" : (e.tipo_evento === "LLEGO_PLANTA" ? "Llegada" : "Subió");
+        marcas.push({ lat: Number(e.lat), lng: Number(e.lng), usuario: e.usuario || "PLANTA AUDI", hora: horaDe(e.created_at), acc: acc });
+      });
+      function dibujar(linea, esCalles, kmRuta){
+        var g = L.layerGroup();
+        L.polyline(linea, { color: u.color, weight: 5, opacity: .85 }).addTo(g);
+        L.circleMarker(pts[0], { radius: 7, color: "#16a34a", fillColor: "#16a34a", fillOpacity: 1 }).addTo(g).bindPopup("Inicio del recorrido" + (inicio ? " · " + horaDe(inicio.created_at) + " h" : ""));
+        L.circleMarker(pts[pts.length - 1], { radius: 7, color: "#dc2626", fillColor: "#dc2626", fillOpacity: 1 }).addTo(g).bindPopup("Cierre del recorrido · " + horaDe(c.created_at) + " h");
+        marcas.forEach(function(mk){
+          L.circleMarker([mk.lat, mk.lng], { radius: 8, color: "#FFD600", weight: 2.5, fillColor: "#00598F", fillOpacity: 1 }).addTo(g)
+            .bindPopup("<b>" + mk.acc + ":</b> " + esc(mk.usuario) + "<br>" + mk.hora + " h")
+            .bindTooltip(mk.usuario, { direction: "top", offset: [0, -10] });
+        });
+        g.addTo(state.map); rutaLayer = g;
+        state.map.fitBounds(L.latLngBounds(linea).pad(0.12));
+        var b = $("rutaOffBtn"); if(b) b.classList.remove("hidden");
+        var kmTxt = (kmRuta != null ? kmRuta.toFixed(1) : (kmApp != null ? kmApp.toFixed(1) : "—"));
+        $("rutaInfo").innerHTML = "<b>" + (esCalles ? "Ruta por calles" : "Ruta por puntos GPS") + "</b> · " + esc(u.tipo) + " " + esc(u.placas) + " · " + kmTxt + " km" + (durMin != null ? " · " + durMin + " min" : "") + (inicio ? " · " + horaDe(inicio.created_at) + " → " + horaDe(c.created_at) + " h" : "");
+        $("rutaInfo").classList.remove("hidden");
+        $("liveMap").scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      /* Ruta por CALLES con OSRM (gratis): traza el camino vial entre las
+         paradas reales del viaje (inicio, subidas/bajadas, planta) y devuelve
+         los km de esa ruta. Si falla, se dibujan líneas entre puntos GPS. */
+      var stops = [];
+      rows.forEach(function(e){
+        var t = new Date(e.created_at).getTime();
+        if(unidadDeEvento(e) !== unidad || e.lat == null || e.lng == null || t < desde || t > cierreT) return;
+        if(["INICIO","SUBIO","LLEGO_PLANTA","CIERRE"].indexOf(e.tipo_evento) < 0) return;
+        var p = [Number(e.lat), Number(e.lng)];
+        var last = stops[stops.length - 1];
+        if(!last || Math.abs(last[0] - p[0]) > 0.00005 || Math.abs(last[1] - p[1]) > 0.00005) stops.push(p);
+      });
+      if(stops.length < 2){ dibujar(pts, false, null); return; }
+      var coords = stops.map(function(p){ return p[1] + "," + p[0]; }).join(";");
+      fetch("https://router.project-osrm.org/route/v1/driving/" + coords + "?overview=full&geometries=geojson")
+        .then(function(r){ return r.json(); })
+        .then(function(j){
+          if(j && j.code === "Ok" && j.routes && j.routes.length){
+            var rt = j.routes[0];
+            var linea = rt.geometry.coordinates.map(function(cc){ return [cc[1], cc[0]]; });
+            dibujar(linea, true, rt.distance != null ? rt.distance / 1000 : null);
+          } else dibujar(pts, false, null);
+        })
+        .catch(function(){ dibujar(pts, false, null); });
+    })
+    .catch(function(){ alert("No se pudo leer el recorrido de la base."); });
+}
+
+/* ===== Histórico del tablero (cualquier día, solo lectura) ===== */
+function realesDe(prog, eventos){
+  function evsDe(turno, tipoEv){ return eventos.filter(function(e){ return e.turno===turno && e.tipo_evento===tipoEv; }); }
+  var usados = {}, reales = {};
+  ["ENTRADA","SALIDA"].forEach(function(tipo){
+    prog.filter(function(p){ return p.tipo===tipo; }).forEach(function(p){
+      var ev = null;
+      if(p.usuario==="PLANTA AUDI"){
+        if(tipo==="ENTRADA") ev = evsDe(p.turno,"LLEGO_PLANTA")[0] || null;
+        else ev = evsDe(p.turno,"INICIO").filter(function(e){ return !usados[e.id]; })[0] || null;
+      } else {
+        var cand = evsDe(p.turno,"SUBIO").filter(function(e){ return e.usuario===p.usuario && !usados[e.id]; });
+        ev = cand[0] || null;
+      }
+      if(ev){ usados[ev.id]=true; reales[p.turno+"|"+tipo+"|"+p.orden]=ev; }
+    });
+  });
+  return reales;
+}
+function limpiarViaje(turno, tipo){
+  var fecha = state.fecha;
+  var clave = prompt("\uD83D\uDD12 Segundo candado \u2014 Limpiar viaje " + tipo + " " + turno + " (" + fecha + ")\nEscribe la contrase\u00f1a:");
+  if(clave === null) return;
+  if(String(clave).trim() !== "1987"){ alert("\u274c Contrase\u00f1a incorrecta. No se limpi\u00f3 nada."); return; }
+  if(!confirm("Se borrar\u00e1n el inicio, las marcas, el GPS y el cierre del viaje " + tipo + " " + turno + " (" + fecha + ") para que le vuelva a aparecer al operador.\n\n\u00bfSeguro que quieres limpiarlo?")) return;
+  supaFetch("eventos?fecha=eq." + fecha + "&turno=eq." + encodeURIComponent(turno) + "&select=id,created_at,tipo_evento,nota&order=created_at.asc").then(function(evs){
+    evs = evs || [];
+    var iniEv = null, cieEv = null;
+    evs.forEach(function(e){
+      if(e.tipo_evento === "INICIO"){ var m = /^\s*(ENTRADA|SALIDA)/.exec(e.nota || ""); if(m && m[1] === tipo) iniEv = e; }
+      if(e.tipo_evento === "CIERRE"){ var m2 = /Cierre de recorrido\s+(ENTRADA|SALIDA)/i.exec(e.nota || ""); if(m2 && m2[1].toUpperCase() === tipo) cieEv = e; }
+    });
+    var ids = [];
+    if(iniEv || cieEv){
+      var t0 = iniEv ? new Date(iniEv.created_at).getTime() : (new Date(cieEv.created_at).getTime() - 12*3600*1000);
+      var t1 = cieEv ? new Date(cieEv.created_at).getTime() : Date.now();
+      evs.forEach(function(e){ var t = new Date(e.created_at).getTime(); if(t >= t0 - 1000 && t <= t1 + 1000) ids.push(e.id); });
+    }
+    if(!ids.length){ alert("No se encontraron registros de ese viaje."); return; }
+    supaFetch("eventos?id=in.(" + ids.join(",") + ")", { method: "DELETE", headers: { "Prefer": "return=minimal" } }).then(function(){
+      alert("\uD83E\uDDF9 Viaje limpio: se borraron " + ids.length + " registros. El operador debe recargar su app para verlo de nuevo.");
+      if(typeof loadDay === "function") loadDay(); limpiarHistoricosYDesplegables(); if(typeof loadCierres === "function") loadCierres(); if(typeof loadHistInc === "function") loadHistInc();
+    }).catch(function(){ alert("No se pudo limpiar el viaje. Intenta de nuevo."); });
+  }).catch(function(){ alert("No se pudieron leer los registros del viaje."); });
+}
+function boardHTMLDe(prog, eventos){
+  var reales = realesDe(prog, eventos);
+  var html = "", totH = 0, totP = 0;
+  TURNOS.forEach(function(turno){
+    ["ENTRADA","SALIDA"].forEach(function(tipo){
+      var paradas = prog.filter(function(p){ return p.turno===turno && p.tipo===tipo; }).sort(function(a,b){ return a.orden-b.orden; });
+      if(!paradas.length) return;
+      var hechas = paradas.filter(function(p){ return reales[turno+"|"+tipo+"|"+p.orden]; }).length;
+      totH += hechas; totP += paradas.length;
+      html += '<section class="card"><header><span class="tt"><span class="tipo">'+tipo+'</span> · '+turno+'</span><span class="meta"><span class="chip">'+hechas+" de "+paradas.length+' paradas reportadas</span>'+(window.MONITOREO?'':'<button class="btn" style="margin-left:8px;font-size:12px;padding:4px 10px" onclick="limpiarViaje(\''+turno+'\',\''+tipo+'\')">\uD83E\uDDF9 Limpiar viaje</button>')+'</span></header>';
+      paradas.forEach(function(p){
+        var ev = reales[turno+"|"+tipo+"|"+p.orden];
+        var realHtml;
+        if(ev){
+          var progM = minsDe(p.hora_programada);
+          var mx = new Intl.DateTimeFormat("en-GB",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(ev.created_at)).split(":");
+          var realM = parseInt(mx[0],10)*60+parseInt(mx[1],10);
+          var dif = (progM!=null) ? realM-progM : 0;
+          var cls = (tipo==="ENTRADA" && Math.abs(dif)<=10) || tipo==="SALIDA" ? "real-ok" : "real-late";
+          var difTxt = progM!=null ? (dif===0 ? " a tiempo" : (dif>0 ? " +"+dif+" min" : " "+dif+" min")) : "";
+          realHtml = '<span>Real: <span class="'+cls+'">'+horaDe(ev.created_at)+' h</span>'+difTxt+'</span>';
+        } else {
+          realHtml = '<span>Real: <b>sin reporte</b></span>';
+        }
+        html += '<div class="stop'+(ev?" done":"")+(p.usuario==="PLANTA AUDI"?" planta":"")+'">'+
+          '<span class="n">'+(ev?"✓":p.orden)+'</span>'+
+          '<span class="who"><span class="name">'+esc(p.usuario)+'</span>'+
+          '<span class="times" style="display:flex"><span>Programada: <b>'+esc(p.hora_programada)+' h</b></span>'+realHtml+'</span></span>'+
+          (p.lat!=null ? '<a class="maps" href="'+esc(mapsLink(p.lat,p.lng))+'" target="_blank" rel="noopener">Maps</a>' : '')+
+          '</div>';
+      });
+      html += '</section>';
+    });
+  });
+  return { html: html, hechas: totH, total: totP };
+}
+/* ===== Descarga por rango de fechas (1 día a 1 mes): incidencias + alertas ===== */
+function descargarRango(formato){
+  var d = $("rgDesde").value, h = $("rgHasta").value;
+  var msg = $("rgMsg");
+  if(!d || !h){ alert("Elige la fecha de inicio y la de fin."); return; }
+  var dd = new Date(d + "T12:00:00"), hh = new Date(h + "T12:00:00");
+  if(hh < dd){ alert("La fecha final no puede ser anterior a la inicial."); return; }
+  var dias = Math.round((hh - dd) / 86400000) + 1;
+  if(dias > 31){ alert("El rango máximo es de 1 mes (31 días). Ajusta las fechas."); return; }
+  msg.textContent = "Generando…";
+  supaFetch("eventos?select=*&tipo_evento=in.(INCIDENCIA,ALERTA_UBICACION)&fecha=gte." + d + "&fecha=lte." + h + "&order=created_at.asc&limit=5000")
+    .then(function(rows){
+      rows = rows || [];
+      if(!rows.length){ msg.textContent = "Sin incidencias ni alertas en ese rango."; return; }
+      var aoa = [["Fecha","Hora","Tipo","Detalle","Unidad","Ubicación (Maps)"]];
+      rows.forEach(function(e){
+        var det = String(e.nota || "").replace(/^Incidencia de trayecto:\s*/, "");
+        var und = ((String(e.nota || "").match(/Unidad\s+(\S+)\s*\(([^)]+)\)/) || [])[0]) || esc2Unidad(e);
+        aoa.push([ fechaLinda(e.fecha || ""), horaDe(e.created_at), e.tipo_evento === "ALERTA_UBICACION" ? "ALERTA DE UBICACIÓN" : "INCIDENCIA", det, und, (e.lat != null && e.lng != null) ? mapsLink(e.lat, e.lng) : "" ]);
+      });
+      var nombre = "historico-incidencias-" + d + "-a-" + h;
+      if(formato === "xlsx" && window.XLSX){
+        var ws = XLSX.utils.aoa_to_sheet(aoa); var wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Histórico");
+        XLSX.writeFile(wb, nombre + ".xlsx");
+      } else {
+        var csv = aoa.map(function(r){ return r.map(function(c){ return '"' + String(c).replace(/"/g, '""') + '"'; }).join(","); }).join("\r\n");
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+        a.download = nombre + ".csv"; a.click();
+        setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+      }
+      msg.textContent = rows.length + " registros descargados (" + dias + (dias === 1 ? " día" : " días") + ").";
+    })
+    .catch(function(){ msg.textContent = "No se pudo generar (revisa la conexión)."; });
+}
+function esc2Unidad(e){
+  var u = unidadDeEvento(e);
+  var x = UNIDADES.filter(function(y){ return y.id === u; })[0];
+  return x ? ("Unidad " + x.placas + " (" + x.conductor + ")") : "";
+}
+
+/* ===== Restablecimiento diario de las fechas de consulta =====
+   Si el monitor queda abierto al cambiar el día, las fechas de «Descarga por
+   fechas» vuelven a HOY y la del Histórico a AYER, sin tocar el día que el
+   coordinador esté revisando en el tablero principal. */
+var diaSistema = new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date());
+function fechaMenosDias(n){
+  return new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date(new Date().getTime() - n*86400000));
+}
+function revisarCambioDia(){
+  var hoy = new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date());
+  if(hoy === diaSistema) return;
+  diaSistema = hoy;
+  $("rgDesde").value = hoy; $("rgHasta").value = hoy;
+  $("rgMsg").textContent = "";
+  seenAlerts = null;
+  $("sosBanner").innerHTML = ""; $("incBanner").innerHTML = "";
+  var ab = $("alertBanner"); if(ab) ab.innerHTML = "";
+  if(state.fecha === fechaMenosDias(1)){ state.fecha = hoy; $("fechaSel").value = hoy; loadDay(); }
+}
+
+/* ===== Reporte completo del rango: VIAJES + INCIDENCIAS ===== */
+function rangoValido(){
+  var d = $("rgDesde").value, h = $("rgHasta").value;
+  if(!d || !h){ alert("Elige la fecha de inicio y la de fin (en «Descarga por fechas»)."); return null; }
+  var dd = new Date(d + "T12:00:00"), hh = new Date(h + "T12:00:00");
+  if(hh < dd){ alert("La fecha final no puede ser anterior a la inicial."); return null; }
+  if(Math.round((hh - dd) / 86400000) + 1 > 31){ alert("El rango máximo es de 1 mes (31 días). Ajusta las fechas."); return null; }
+  return { d: d, h: h };
+}
+function aoaViajes(eventos){
+  var aoa = [["Fecha","Turno","Recorrido","Unidad","Inicio real","Cierre","Km","Detalle de paradas (hora real)"]];
+  var abiertos = {};
+  var viajes = [];
+  eventos.forEach(function(e){
+    var und = unidadDeEvento(e);
+    var tipoN = (String(e.nota || "").match(/ENTRADA|SALIDA/i) || [""])[0].toUpperCase();
+    var key = e.fecha + "|" + e.turno + "|" + und;
+    if(e.tipo_evento === "INICIO"){
+      abiertos[key] = { fecha: e.fecha, turno: e.turno, tipo: tipoN, und: und, ini: e, paradas: [], cierre: null };
+    } else if(e.tipo_evento === "SUBIO" || e.tipo_evento === "LLEGO_PLANTA"){
+      var v = abiertos[key]; if(v) v.paradas.push(e);
+    } else if(e.tipo_evento === "CIERRE"){
+      var v2 = abiertos[key];
+      if(v2){ v2.cierre = e; viajes.push(v2); delete abiertos[key]; }
+      else viajes.push({ fecha: e.fecha, turno: e.turno, tipo: tipoN, und: und, ini: null, paradas: [], cierre: e });
+    }
+  });
+  Object.keys(abiertos).forEach(function(k){ var v = abiertos[k]; v.cierre = null; viajes.push(v); });
+  viajes.sort(function(a,b){ return (a.fecha + (a.ini ? a.ini.created_at : "")).localeCompare(b.fecha + (b.ini ? b.ini.created_at : "")); });
+  viajes.forEach(function(v){
+    var ux = UNIDADES.filter(function(y){ return y.id === v.und; })[0];
+    var det = v.paradas.map(function(p){
+      var que = p.tipo_evento === "LLEGO_PLANTA" ? "Llegó a planta" : ((String(p.nota || "").indexOf("Bajó") === 0 ? "Bajó " : "Subió ") + (p.usuario || ""));
+      return que + " " + horaDe(p.created_at);
+    }).join(" · ");
+    aoa.push([ fechaLinda(v.fecha || ""), v.turno || "", v.tipo || "", ux ? (ux.placas + " · " + ux.conductor) : v.und,
+      v.ini ? horaDe(v.ini.created_at) : "—", v.cierre ? horaDe(v.cierre.created_at) : "sin cierre",
+      (v.cierre && v.cierre.km != null) ? Number(v.cierre.km).toFixed(2) : "", det ]);
+  });
+  return aoa;
+}
+function aoaIncidencias(rows){
+  var aoa = [["Fecha","Hora","Tipo","Detalle","Unidad","Ubicación (Maps)"]];
+  rows.forEach(function(e){
+    var det = String(e.nota || "").replace(/^Incidencia de trayecto:\s*/, "");
+    aoa.push([ fechaLinda(e.fecha || ""), horaDe(e.created_at), e.tipo_evento === "ALERTA_UBICACION" ? "ALERTA DE UBICACIÓN" : "INCIDENCIA", det, esc2Unidad(e), (e.lat != null && e.lng != null) ? mapsLink(e.lat, e.lng) : "" ]);
+  });
+  return aoa;
+}
+function bajarCSV(aoa, nombre){
+  var csv = aoa.map(function(r){ return r.map(function(c){ return '"' + String(c).replace(/"/g, '""') + '"'; }).join(","); }).join("\r\n");
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+  a.download = nombre; a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+}
+function descargarReporte(formato){
+  var r = rangoValido(); if(!r) return;
+  var msg = $("repMsg"); msg.textContent = "Generando…";
+  supaFetch("eventos?select=*&fecha=gte." + r.d + "&fecha=lte." + r.h + "&order=created_at.asc&limit=5000")
+    .then(function(rows){
+      rows = rows || [];
+      var viajes = aoaViajes(rows);
+      var inc = aoaIncidencias(rows.filter(function(e){ return e.tipo_evento === "INCIDENCIA" || e.tipo_evento === "ALERTA_UBICACION"; }));
+      var base = "-" + r.d + "-a-" + r.h;
+      if(formato === "xlsx" && window.XLSX){
+        var wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(viajes), "Viajes");
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(inc), "Incidencias");
+        XLSX.writeFile(wb, "reporte-viajes-incidencias" + base + ".xlsx");
+      } else {
+        bajarCSV(viajes, "viajes" + base + ".csv");
+        setTimeout(function(){ bajarCSV(inc, "incidencias" + base + ".csv"); }, 600);
+      }
+      msg.textContent = (viajes.length - 1) + " viajes · " + (inc.length - 1) + " incidencias/alertas descargados.";
+    })
+    .catch(function(){ msg.textContent = "No se pudo generar (revisa la conexión)."; });
+}
+
+function renderPos(){
+  var ev = ultimoGPS(null);
+  $("posFechaLab").textContent = fechaLinda(state.fecha);
+  if(!ev){
+    $("posBig").textContent = "Sin reportes de posición todavía";
+    $("posSub").textContent = "Cuando Carlos reporte desde su app, aquí verás dónde va y hace cuánto se actualizó.";
+    $("posMaps").classList.add("hidden");
+    return;
+  }
+  $("posBig").textContent = "Unidad en recorrido · "+haceTexto(ev.created_at);
+  var extra = "Último reporte a las "+horaDe(ev.created_at)+" h";
+  if(ev.turno) extra += " · Turno "+ev.turno;
+  if(ev.tipo_evento==="GPS") extra += " · posición automática (cada minuto)";
+  else if(ev.tipo_evento) extra += " · al reportar «"+ev.tipo_evento+"»";
+  if(ev.km!=null) extra += " · "+Number(ev.km).toFixed(1)+" km acumulados";
+  $("posSub").textContent = extra;
+  var a = $("posMaps"); a.href = mapsLink(ev.lat, ev.lng); a.classList.remove("hidden");
+}
+
+function renderBoard(){
+  var board = $("board");
+  var reales = mapaReales();
+  if(!state.prog.length){
+    board.innerHTML = '<div class="card"><div class="empty">No hay programación cargada para este día en la base. Cárgala abajo en «Cargar programación» pegando las filas CSV de la semana.</div></div>';
+    $("boardNote").textContent = "Sin programación para el "+fechaLinda(state.fecha)+".";
+    return;
+  }
+  $("boardNote").textContent = "Programación del "+fechaLinda(state.fecha)+
+    (state.progSource==="respaldo" ? " (Semana 49 precargada; se mostrará la de la base en cuanto responda)" : " (desde la base central)")+
+    " · hora programada contra hora real reportada por el taxista.";
+  var html = "";
+  TURNOS.forEach(function(turno){
+    ["ENTRADA","SALIDA"].forEach(function(tipo){
+      var paradas = state.prog.filter(function(p){ return p.turno===turno && p.tipo===tipo; })
+        .sort(function(a,b){ return a.orden-b.orden; });
+      if(!paradas.length) return;
+      var km = kmDeRecorrido(turno);
+      var gps = ultimoGPS(turno);
+      var hechas = paradas.filter(function(p){ return reales[turno+"|"+tipo+"|"+p.orden]; }).length;
+      var chips = '<span class="chip">'+hechas+" de "+paradas.length+" paradas reportadas</span>";
+      if(tipo==="ENTRADA" && km!=null) chips += '<span class="chip ok">'+Number(km).toFixed(1)+' km</span>';
+      if(gps) chips += '<span class="chip">GPS '+haceTexto(gps.created_at)+'</span>';
+      if(!window.MONITOREO) chips += '<button class="btn" style="margin-left:8px;font-size:12px;padding:4px 10px" onclick="limpiarViaje(\''+turno+'\',\''+tipo+'\')">\uD83E\uDDF9 Limpiar viaje</button>';
+      html += '<section class="card"><header><span class="tt"><span class="tipo">'+tipo+'</span> · '+turno+'</span><span class="meta">'+chips+'</span></header>';
+      paradas.forEach(function(p){
+        var ev = reales[turno+"|"+tipo+"|"+p.orden];
+        var realHtml;
+        if(ev){
+          var prog = minsDe(p.hora_programada), realM = null;
+          var d = new Date(ev.created_at);
+          var mx = new Intl.DateTimeFormat("en-GB",{timeZone:TZ,hour:"2-digit",minute:"2-digit",hour12:false}).format(d).split(":");
+          realM = parseInt(mx[0],10)*60+parseInt(mx[1],10);
+          var dif = (prog!=null && realM!=null) ? realM-prog : 0;
+          var cls = (tipo==="ENTRADA" && Math.abs(dif)<=10) || tipo==="SALIDA" ? "real-ok" : "real-late";
+          var difTxt = prog!=null ? (dif===0 ? " a tiempo" : (dif>0 ? " +"+dif+" min" : " "+dif+" min")) : "";
+          realHtml = '<span>Real: <span class="'+cls+'">'+horaDe(ev.created_at)+' h</span>'+difTxt+'</span>';
+        } else {
+          realHtml = '<span>Real: <b>pendiente</b></span>';
+        }
+        html += '<div class="stop'+(ev?" done":"")+(p.usuario==="PLANTA AUDI"?" planta":"")+'">'+
+          '<span class="n">'+(ev?"✓":p.orden)+'</span>'+
+          '<span class="who"><span class="name">'+esc(p.usuario)+'</span>'+
+          '<span class="times" style="display:flex"><span>Programada: <b>'+esc(p.hora_programada)+' h</b></span>'+realHtml+'</span></span>'+
+          (p.lat!=null ? '<a class="maps" href="'+esc(mapsLink(p.lat,p.lng))+'" target="_blank" rel="noopener">Maps</a>' : '')+
+          '</div>';
+      });
+      html += '</section>';
+    });
+  });
+  board.innerHTML = html || '<div class="card"><div class="empty">Sin recorridos para este día.</div></div>';
+}
+
+
+function fetchIncidenciasHist(){
+  return supaFetch("eventos?select=*&tipo_evento=eq.INCIDENCIA&order=created_at.desc&limit=300");
+}
+var HIST_INC = [];
+function detalleInc(e){
+  var d = String(e.nota||"").replace(/^Incidencia de trayecto:\s*/,"");
+  return d.replace(/·\s*Unidad\s+.*$/,"").trim();
+}
+function unidadInc(e){
+  var m = /Unidad\s+(\S+)\s*\(([^)]+)\)/.exec(String(e.nota||""));
+  return m ? (m[1]+" · "+m[2]) : "—";
+}
+function loadHistInc(){
+  fetchIncidenciasHist().then(function(rows){
+    HIST_INC = rows || [];
+    var tb = $("incHistBody");
+    if(!tb) return;
+    if(!HIST_INC.length){ tb.innerHTML = '<tr><td colspan="5">Todavía no hay incidencias registradas. Cuando el conductor reporte una, quedará guardada aquí.</td></tr>'; return; }
+    tb.innerHTML = HIST_INC.map(function(e){
+      var ubi = (e.lat!=null && e.lng!=null) ? '<a href="https://www.google.com/maps?q='+e.lat+","+e.lng+'" target="_blank" rel="noopener">Ver en Maps</a>' : "—";
+      return '<tr><td>'+esc(fechaLinda(e.fecha||""))+'</td><td>'+esc(horaDe(e.created_at))+' h</td><td>'+esc(detalleInc(e))+'</td><td>'+esc(unidadInc(e))+'</td><td>'+ubi+'</td></tr>';
+    }).join("");
+  }).catch(function(){});
+}
+function descargarHistInc(formato){
+  if(!HIST_INC.length){ alert("Todavía no hay incidencias para descargar."); return; }
+  var aoa = [["Fecha","Hora","Incidencia","Turno","Unidad","Latitud","Longitud","Maps"]];
+  HIST_INC.slice().reverse().forEach(function(e){
+    aoa.push([e.fecha||"", horaDe(e.created_at), detalleInc(e), e.turno||"", unidadInc(e), e.lat!=null?e.lat:"", e.lng!=null?e.lng:"", (e.lat!=null&&e.lng!=null)?("https://www.google.com/maps?q="+e.lat+","+e.lng):""]);
+  });
+  if(formato==="xlsx" && window.XLSX){
+    var ws = XLSX.utils.aoa_to_sheet(aoa); var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Incidencias");
+    XLSX.writeFile(wb, "historial-incidencias-tata.xlsx");
+  } else {
+    var csv = aoa.map(function(r){ return r.map(function(c){ return '"'+String(c).replace(/"/g,'""')+'"'; }).join(","); }).join("\r\n");
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\ufeff"+csv], {type:"text/csv;charset=utf-8"}));
+    a.download = "historial-incidencias-tata.csv"; a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+  }
+}
+
+function fmtDur(ms){
+  if(ms == null || ms < 0) return "—";
+  var min = Math.round(ms / 60000);
+  if(min < 60) return min + " min";
+  return Math.floor(min / 60) + " h " + (min % 60 ? (min % 60) + " min" : "");
+}
+function loadCierres(){
+  var f = ($("bitFecha") && $("bitFecha").value) || todayISO();
+  supaFetch("eventos?select=*&fecha=eq." + encodeURIComponent(f) + "&tipo_evento=in.(CIERRE,INICIO)&order=created_at.asc&limit=300").then(function(rows){
+    var tb = $("bitBody");
+    rows = rows || [];
+    var inicios = {};
+    rows.forEach(function(e){
+      if(e.tipo_evento !== "INICIO" || !e.nota) return;
+      var mt = String(e.nota).match(/ENTRADA|SALIDA/i), mu = String(e.nota).match(/Unidad\s+(\S+)/);
+      if(mt) inicios[(e.turno || "") + "|" + mt[0].toUpperCase() + "|" + (mu ? mu[1] : "")] = e;
+    });
+    var cierres = rows.filter(function(e){ return e.tipo_evento === "CIERRE"; });
+    state.cierresRows = cierres;
+    if(!cierres.length){ tb.innerHTML = '<tr><td colspan="7">No hay cierres registrados el ' + esc(fechaLinda(f)) + '. Elige otro día en el calendario si buscas otra fecha.</td></tr>'; return; }
+    tb.innerHTML = cierres.map(function(e){
+      var rec = "—", mu2 = e.nota ? String(e.nota).match(/Unidad\s+(\S+)/) : null;
+      if(e.nota){ var m = String(e.nota).match(/ENTRADA|SALIDA/i); if(m) rec = m[0].toUpperCase(); }
+      var ini = inicios[(e.turno || "") + "|" + rec + "|" + (mu2 ? mu2[1] : "")];
+      var dur = ini ? fmtDur(new Date(e.created_at) - new Date(ini.created_at)) : "—";
+      var horas = (ini ? horaDe(ini.created_at) + " → " : "") + horaDe(e.created_at) + " h";
+      return '<tr><td>'+esc(fechaLinda(e.fecha||""))+'</td><td>'+esc(e.turno||"—")+'</td><td>'+rec+'</td><td>'+(e.km!=null?Number(e.km).toFixed(1)+" km":"—")+'</td><td>'+dur+'</td><td>'+esc(horas)+'</td><td><button class="btn" type="button" onclick="verRecorrido('+e.id+')">Ver recorrido</button></td></tr>';
+    }).join("");
+  }).catch(function(){
+    $("bitBody").innerHTML = '<tr><td colspan="7">No se pudieron leer las bitácoras de la base en este momento. Se reintenta con la actualización automática de 30 s.</td></tr>';
+  });
+}
+
+
+/* ===== Limpiar históricos y desplegables (v39 — pedido de Hector 2026-12-11) ===== */
+function limpiarHistoricosYDesplegables(){
+  HIST_INC = [];
+  var ih = $("incHistBody"); if(ih) ih.innerHTML = '<tr><td colspan="5">Historial limpio. Recargando\u2026</td></tr>';
+  var bb = $("bitBody"); if(bb) bb.innerHTML = '<tr><td colspan="7">Bit\u00e1coras limpias. Recargando\u2026</td></tr>';
+  state.cierresRows = [];
+  document.querySelectorAll("select").forEach(function(sel){ sel.selectedIndex = 0; });
+  var hoy = todayISO();
+  var af = $("avisoFecha"); if(af) af.value = hoy;
+  var asf = $("asigFecha"); if(asf) asf.value = hoy;
+  var bf = $("bitFecha"); if(bf) bf.value = hoy;
+  var rd = $("rgDesde"); if(rd) rd.value = hoy;
+  var rh = $("rgHasta"); if(rh) rh.value = hoy;
+  var rm = $("rgMsg"); if(rm) rm.textContent = "";
+  var at = $("avisoText"); if(at) at.value = "";
+  var ab2 = $("avisoBtns"); if(ab2) ab2.innerHTML = "";
+}
+
+/* ================= PDF ================= */
+function buildPDF(fechaOFechas, titulo){
+  if(!window.jspdf){ showMsg($("pdfMsg"), "La librería de PDF no cargó (revisa tu conexión) e inténtalo de nuevo.", false); return; }
+  var fechas = Array.isArray(fechaOFechas) ? fechaOFechas : [fechaOFechas];
+  var desde = fechas[0], hasta = fechas[fechas.length-1];
+  var get = (desde===hasta) ? fetchProg(desde) : fetchProgRango(desde, hasta);
+  get.then(function(rows){
+    var prog = (rows && rows.length) ? rows : FALLBACK_PROG.filter(function(r){ return r.fecha>=desde && r.fecha<=hasta; });
+    if(!prog.length){ showMsg($("pdfMsg"), "No hay programación guardada para ese periodo, así que no se generó el PDF.", false); return; }
+    var doc = new window.jspdf.jsPDF({unit:"pt", format:"letter"});
+    var W = doc.internal.pageSize.getWidth(), M = 40, y = 48;
+    function nuevaPaginaSiFalta(need){ if(y+need > doc.internal.pageSize.getHeight()-40){ doc.addPage(); y = 48; } }
+    doc.setFont("helvetica","bold"); doc.setFontSize(15);
+    doc.text(titulo, M, y); y += 16;
+    doc.setFont("helvetica","normal"); doc.setFontSize(9); doc.setTextColor(110);
+    doc.text("Transporte de personal Tata (TCS) · Planta Audi · SETTEPI — el usuario debe estar 10 minutos antes en su parada.", M, y);
+    doc.setTextColor(0); y += 20;
+    fechas.forEach(function(f){
+      var delDia = prog.filter(function(p){ return p.fecha===f; });
+      if(!delDia.length) return;
+      nuevaPaginaSiFalta(60);
+      doc.setFont("helvetica","bold"); doc.setFontSize(12.5);
+      doc.text(fechaLinda(f).replace(/^./, function(c){ return c.toUpperCase(); }), M, y); y += 6;
+      doc.setDrawColor(185,126,16); doc.setLineWidth(2); doc.line(M, y, W-M, y); y += 16;
+      TURNOS.forEach(function(turno){
+        ["ENTRADA","SALIDA"].forEach(function(tipo){
+          var paradas = delDia.filter(function(p){ return p.turno===turno && p.tipo===tipo; }).sort(function(a,b){ return a.orden-b.orden; });
+          if(!paradas.length) return;
+          nuevaPaginaSiFalta(70);
+          doc.setFont("helvetica","bold"); doc.setFontSize(10.5);
+          doc.text(tipo+"  ·  Turno "+turno, M, y); y += 13;
+          doc.setFontSize(8.5); doc.setTextColor(110);
+          doc.text("Usuario", M, y); doc.text("Horario", W-M-150, y); doc.text("Ubicación", W-M-80, y);
+          doc.setTextColor(0); y += 4; doc.setDrawColor(200); doc.setLineWidth(.6); doc.line(M, y, W-M, y); y += 12;
+          doc.setFont("helvetica","normal"); doc.setFontSize(9.5);
+          paradas.forEach(function(p){
+            nuevaPaginaSiFalta(16);
+            doc.text(String(p.usuario), M, y);
+            doc.text(String(p.hora_programada)+" h", W-M-150, y);
+            if(p.lat!=null){ doc.setTextColor(30,90,160); doc.textWithLink("Abrir en Maps", W-M-80, y, {url: mapsLink(p.lat,p.lng)}); doc.setTextColor(0); }
+            y += 14;
+          });
+          y += 10;
+        });
+      });
+      y += 8;
+    });
+    var nombre = (fechas.length>1 ? "programacion-tata-tcs-semana.pdf" : "programacion-tata-tcs-"+desde+".pdf");
+    doc.save(nombre);
+    showMsg($("pdfMsg"), "PDF generado: "+nombre+" ("+prog.length+" paradas).", true);
+  }).catch(function(){
+    var prog = FALLBACK_PROG.filter(function(r){ return r.fecha>=desde && r.fecha<=hasta; });
+    if(prog.length){ showMsg($("pdfMsg"), "La base no respondió; se generó el PDF con la Semana 49 precargada.", true);
+      /* reutiliza el flujo con datos locales */
+      var ev = new CustomEvent("pdf-fallback", {detail:{prog:prog, fechas:fechas, titulo:titulo, desde:desde, hasta:hasta}});
+      document.dispatchEvent(ev);
+    } else showMsg($("pdfMsg"), "No se pudo generar el PDF: la base no respondió y no hay datos locales de ese periodo.", false);
+  });
+}
+/* Generación con datos ya en memoria (respaldo) */
+document.addEventListener("pdf-fallback", function(e){
+  var d = e.detail, prog = d.prog, fechas = d.fechas;
+  var doc = new window.jspdf.jsPDF({unit:"pt", format:"letter"});
+  var W = doc.internal.pageSize.getWidth(), M = 40, y = 48;
+  function np(n){ if(y+n > doc.internal.pageSize.getHeight()-40){ doc.addPage(); y = 48; } }
+  doc.setFont("helvetica","bold"); doc.setFontSize(15); doc.text(d.titulo, M, y); y += 22;
+  fechas.forEach(function(f){
+    var delDia = prog.filter(function(p){ return p.fecha===f; }); if(!delDia.length) return;
+    np(60); doc.setFontSize(12.5); doc.text(fechaLinda(f), M, y); y += 18;
+    TURNOS.forEach(function(turno){ ["ENTRADA","SALIDA"].forEach(function(tipo){
+      var paradas = delDia.filter(function(p){ return p.turno===turno && p.tipo===tipo; }).sort(function(a,b){ return a.orden-b.orden; });
+      if(!paradas.length) return;
+      np(60); doc.setFontSize(10.5); doc.text(tipo+" · Turno "+turno, M, y); y += 14; doc.setFontSize(9.5); doc.setFont("helvetica","normal");
+      paradas.forEach(function(p){ np(16); doc.text(String(p.usuario), M, y); doc.text(String(p.hora_programada)+" h", W-M-150, y);
+        if(p.lat!=null){ doc.setTextColor(30,90,160); doc.textWithLink("Abrir en Maps", W-M-80, y, {url: mapsLink(p.lat,p.lng)}); doc.setTextColor(0); } y += 14; });
+      doc.setFont("helvetica","bold"); y += 8;
+    }); });
+  });
+  doc.save(fechas.length>1 ? "programacion-tata-tcs-semana.pdf" : "programacion-tata-tcs-"+d.desde+".pdf");
+});
+
+/* ================= Carga CSV ================= */
+function parseCSV(text){
+  var rows = [], row = [], cur = "", inQ = false, i, c;
+  for(i=0;i<text.length;i++){ c = text[i];
+    if(inQ){ if(c==='"'){ if(text[i+1]==='"'){ cur+='"'; i++; } else inQ=false; } else cur+=c; }
+    else if(c==='"') inQ = true;
+    else if(c===","){ row.push(cur); cur=""; }
+    else if(c==="\n"){ row.push(cur); rows.push(row); row=[]; cur=""; }
+    else if(c!=="\r") cur+=c;
+  }
+  if(cur.length || row.length){ row.push(cur); rows.push(row); }
+  return rows.filter(function(r){ return r.length>1 || (r[0] && r[0].trim()); });
+}
+function ejecutarCarga(datos, errores, msg, btn, btnLabel){
+  var fechas = []; datos.forEach(function(d){ if(fechas.indexOf(d.fecha)<0) fechas.push(d.fecha); });
+  if(btn){ btn.disabled = true; btn.textContent = "Cargando…"; }
+  var cadena = Promise.resolve();
+  if($("csvReplace").checked){
+    cadena = fechas.reduce(function(p, f){
+      return p.then(function(){ return supaFetch("programacion?fecha=eq."+f, {method:"DELETE", headers:{"Prefer":"return=minimal"}}); });
+    }, Promise.resolve());
+  }
+  cadena.then(function(){
+    return supaFetch("programacion", { method:"POST", headers:{"Prefer":"return=minimal"}, body: JSON.stringify(datos) });
+  }).then(function(){
+    if(btn){ btn.disabled = false; btn.textContent = btnLabel; }
+    showMsg(msg, "Listo: "+datos.length+" filas cargadas en la base para "+fechas.length+" día(s): "+fechas.join(", ")+
+      (errores.length ? ". Se saltaron "+errores.length+" fila(s) con error: "+errores.join(", ")+"." : "."), true);
+    if(fechas.indexOf(state.fecha)>=0) loadDay();
+  }).catch(function(e){
+    if(btn){ btn.disabled = false; btn.textContent = btnLabel; }
+    showMsg(msg, "La base no aceptó la carga: "+e.message+". Nada quedó guardado; revisa permisos de la tabla programacion e inténtalo de nuevo.", false);
+  });
+}
+function cargarCSV(){
+  var msg = $("csvMsg");
+  var raw = $("csvText").value.trim();
+  if(!raw){ showMsg(msg, "Pega primero las filas CSV en el área de texto.", false); return; }
+  var rows;
+  try{ rows = parseCSV(raw); }catch(e){ showMsg(msg, "No se pudo leer el CSV: "+e.message, false); return; }
+  if(rows.length<2){ showMsg(msg, "El CSV necesita el encabezado y al menos una fila de datos.", false); return; }
+  var head = rows[0].map(function(h){ return h.trim().toLowerCase(); });
+  var idx = {}; ["fecha","turno","tipo","orden","usuario","hora_programada","lat","lng"].forEach(function(k){ idx[k]=head.indexOf(k); });
+  var faltan = Object.keys(idx).filter(function(k){ return idx[k]<0; });
+  if(faltan.length){ showMsg(msg, "Faltan columnas en el encabezado: "+faltan.join(", "), false); return; }
+  var datos = [], errores = [];
+  for(var i=1;i<rows.length;i++){
+    var r = rows[i], g = function(k){ return (r[idx[k]]||"").trim(); };
+    var rec = { fecha: g("fecha"), turno: g("turno").replace(/\s+/g,""), tipo: g("tipo").toUpperCase(),
+      orden: parseInt(g("orden"),10), usuario: g("usuario"), hora_programada: g("hora_programada"),
+      lat: parseFloat(g("lat")), lng: parseFloat(g("lng")) };
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(rec.fecha) || TURNOS.indexOf(rec.turno)<0 || ["ENTRADA","SALIDA"].indexOf(rec.tipo)<0 ||
+       isNaN(rec.orden) || !rec.usuario || !/^\d{1,2}:\d{2}$/.test(rec.hora_programada) || isNaN(rec.lat) || isNaN(rec.lng)){
+      errores.push("Fila "+(i+1)); continue;
+    }
+    rec.hora_programada = pad(parseInt(rec.hora_programada.split(":")[0],10))+":"+rec.hora_programada.split(":")[1];
+    datos.push(rec);
+  }
+  if(!datos.length){ showMsg(msg, "Ninguna fila válida. Revisa el formato"+(errores.length?" (errores en: "+errores.join(", ")+")":"")+".", false); return; }
+  ejecutarCarga(datos, errores, msg, $("csvBtn"), "Cargar a la base");
+}
+
+/* ================= Roster oficial TCS (teléfonos y domicilios) ================= */
+var ROSTER = [
+  { nombre:"Cynthia Contreras Ramírez", tel:"2229273537", dir:"Camino Al Batan 8710, San Ángel, 72595 Puebla", lat:18.9818294, lng:-98.1870579 },
+  { nombre:"Erick Fernando Zenteno González", tel:"2221434147", dir:"23 Sur 3112, Benito Juárez, Puebla", lat:19.040393, lng:-98.2217111 },
+  { nombre:"Ercik Garcia Diaz", tel:"2471355889", dir:"C. Cam. Nacional 103, 72682 San Francisco Ocotlán", lat:19.1226717, lng:-98.2700168 },
+  { nombre:"Eduardo Henandez Montiel", tel:"2821072155", dir:"Eligió López 3, Obrera, 75120 Rafael Lara Grajales", lat:19.2319019, lng:-97.7963001 },
+  { nombre:"José Eduardo Fernández Estrada", tel:"2213638010", dir:"Av. De las Americas 68, Fracc. Geo Villas del Sur, Puebla", lat:18.9629575, lng:-98.2562317 },
+  { nombre:"Alfredo Huerta Alejandro", tel:"2227736272", dir:"Privada Colorines 6, Emiliano Zapata, 72824 San Bernardino Tlaxcalancingo", lat:19.0324008, lng:-98.2597323 },
+  { nombre:"Brandow Rivera Santos", tel:"2227234906", dir:"63 D Oriente 1009, Loma Linda, Puebla", lat:19.0035191, lng:-98.2100276 },
+  { nombre:"Pedro Félix Tlelo Cuautle", tel:"2224614265", dir:"12 de Octubre 415, Analco, 72670 Santa María Coronango", lat:19.117518, lng:-98.2991643 },
+  { nombre:"Esmeralda Garcés Rosas", tel:"2331326845", dir:"C. 2 Pte. 39, Centro, 75000 Rafael Lara Grajales", lat:19.2277869, lng:-97.8076978 },
+  { nombre:"Ricardo Hirugami Castillo", tel:"5554957440", dir:"Privada Colorines 6, San Bernardino Tlaxcalancingo", lat:null, lng:null },
+  { nombre:"Isaac Santos", tel:"5529958199", dir:"Prosperidad 26, El Triunfo, 72490 Puebla", lat:18.966725, lng:-98.2420456 },
+  { nombre:"PLANTA AUDI", tel:"", dir:"Boulevard Q5 No. 1, San José Chiapa, 75012 Puebla", lat:19.220867, lng:-97.753045 }
+];
+function normName(s){
+  return String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
+}
+var ROSTER_NORM = {};
+ROSTER.forEach(function(r){ ROSTER_NORM[normName(r.nombre)] = r; });
+function rosterDe(usuario){ return ROSTER_NORM[normName(usuario)] || null; }
+function esPlanta(usuario){ return normName(usuario)==="planta audi"; }
+function diaCorto(iso){
+  var d = new Date(iso+"T12:00:00");
+  var n = DIAS[d.getDay()];
+  return n.charAt(0).toUpperCase()+n.slice(1)+" "+pad(d.getDate());
+}
+function semanaRango(){
+  var base = state.fecha || todayISO();
+  var d = new Date(base+"T12:00:00"); var dow = (d.getDay()+6)%7;
+  var desde = shiftISO(base, -dow);
+  return { desde: desde, hasta: shiftISO(desde, 6) };
+}
+function filasRespaldo(desde, hasta){
+  return FALLBACK_PROG.filter(function(x){ return x.fecha>=desde && x.fecha<=hasta; });
+}
+function fetchSemana(){
+  var r = semanaRango();
+  return fetchProgRango(r.desde, r.hasta).then(function(rows){
+    if(rows && rows.length) return { rows: rows, desde: r.desde, hasta: r.hasta };
+    return { rows: filasRespaldo(r.desde, r.hasta), desde: r.desde, hasta: r.hasta };
+  }).catch(function(){
+    return { rows: filasRespaldo(r.desde, r.hasta), desde: r.desde, hasta: r.hasta };
+  });
+}
+function fetchProgDia(fecha){
+  return fetchProg(fecha).then(function(rows){
+    if(rows && rows.length) return rows;
+    return filasRespaldo(fecha, fecha);
+  }).catch(function(){ return filasRespaldo(fecha, fecha); });
+}
+function copiarTexto(text, msgEl, okText){
+  function hecho(){ showMsg(msgEl, okText||"Texto copiado.", true); }
+  function fallback(){
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand("copy"); }catch(e){}
+    document.body.removeChild(ta); hecho();
+  }
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(hecho).catch(fallback);
+  else fallback();
+}
+
+/* ================= Rol por usuario ================= */
+function agruparPorUsuario(rows){
+  var por = {};
+  rows.forEach(function(r){
+    if(!r.usuario) return;
+    por[r.usuario] = por[r.usuario]||{};
+    var pf = por[r.usuario][r.fecha] = por[r.usuario][r.fecha]||{};
+    var pt = pf[r.turno] = pf[r.turno]||{};
+    if(r.tipo==="ENTRADA") pt.ent = r; else if(r.tipo==="SALIDA") pt.sal = r;
+  });
+  return por;
+}
+function lineasDeUsuario(porU){
+  var out = [];
+  Object.keys(porU).sort().forEach(function(f){
+    TURNOS.forEach(function(t){
+      var pt = porU[f][t]; if(!pt) return;
+      out.push({ fecha: f, turno: t, ent: pt.ent||null, sal: pt.sal||null });
+    });
+  });
+  return out;
+}
+function textoLineaRol(l){
+  var partes = [];
+  if(l.ent) partes.push("entrada "+l.ent.hora_programada);
+  if(l.sal) partes.push("salida "+l.sal.hora_programada);
+  return diaCorto(l.fecha)+" · Turno "+l.turno+": "+partes.join(", ");
+}
+function mensajeRol(nombre, lineas){
+  return "Hola "+nombre+", este es tu rol de la semana en el transporte Tata (TCS) a Planta Audi:\n"+
+    lineas.map(textoLineaRol).join("\n")+
+    "\nPor favor estate 10 min antes en tu parada. Gracias.";
+}
+function renderRol(rows){
+  var por = agruparPorUsuario(rows);
+  var usuarios = Object.keys(por).filter(function(u){ return !esPlanta(u); });
+  var ordenRoster = ROSTER.map(function(r){ return r.nombre; });
+  usuarios.sort(function(a,b){
+    var ia = ordenRoster.indexOf(a), ib = ordenRoster.indexOf(b);
+    if(ia<0 && ib<0) return a<b ? -1 : 1;
+    if(ia<0) return 1; if(ib<0) return -1; return ia-ib;
+  });
+  if(!usuarios.length){ $("rolList").innerHTML = '<p class="empty">La base no trae usuarios con servicio en esta semana.</p>'; return; }
+  var html = "";
+  usuarios.forEach(function(u){
+    var ros = rosterDe(u);
+    var lineas = lineasDeUsuario(por[u]);
+    html += '<div class="roluser"><div class="rhead"><span class="rname">'+esc(u)+'</span>';
+    if(ros && ros.tel) html += '<span class="rtel">Tel. <a href="tel:+52'+ros.tel+'">'+ros.tel+'</a></span>';
+    html += '</div>';
+    lineas.forEach(function(l){
+      var row = l.ent || l.sal;
+      html += '<div class="rline"><span>'+esc(textoLineaRol(l))+'</span>';
+      if(row && row.lat!=null && row.lng!=null)
+        html += '<a class="rmaps" href="'+mapsLink(row.lat,row.lng)+'" target="_blank" rel="noopener">Abrir en Maps</a>';
+      html += '</div>';
+    });
+    if(ros && ros.tel){
+      html += '<div class="wabtns"><a class="btn small primary" href="https://wa.me/52'+ros.tel+'?text='+
+        encodeURIComponent(mensajeRol(u, lineas))+'" target="_blank" rel="noopener">Avisar su rol por WhatsApp</a></div>';
+    } else {
+      html += '<div class="rnone">Sin teléfono en el roster: no se puede generar el aviso por WhatsApp.</div>';
+    }
+    html += '</div>';
+  });
+  $("rolList").innerHTML = html;
+}
+$("rolBtn").addEventListener("click", function(){
+  var btn = $("rolBtn"); btn.disabled = true; btn.textContent = "Cargando…";
+  fetchSemana().then(function(r){
+    btn.disabled = false; btn.textContent = "Ver rol de la semana";
+    renderRol(r.rows);
+    showMsg($("rolMsg"), "Rol de la semana del "+r.desde+" al "+r.hasta+": "+r.rows.length+" paradas en la base.", true);
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = "Ver rol de la semana";
+    showMsg($("rolMsg"), "No se pudo leer la programación de la base: "+e.message, false);
+  });
+});
+
+/* ================= Avisos del turno ================= */
+$("avisoFecha").value = todayISO();
+$("fechaSel").addEventListener("change", function(){ $("avisoFecha").value = this.value || todayISO(); });
+$("avisoGen").addEventListener("click", function(){
+  var fecha = $("avisoFecha").value || state.fecha || todayISO();
+  var turno = $("avisoTurno").value;
+  var btn = $("avisoGen"); btn.disabled = true; btn.textContent = "Generando…";
+  if(turno === "CENTRAL"){
+    btn.disabled = false; btn.textContent = "Generar aviso";
+    var txtC = "Aviso Ruta Central — "+fechaLinda(fecha)+"\n"+
+      "Van Turno Central a Planta Audi · Operador: Jorge García Vicente (Sprinter 81-RC-2V)\n"+
+      "• PERIPLAZA — 06:09\n"+
+      "• TLAXCALANCINGO (Casa Vargas, Cholula) — 06:23\n"+
+      "• CUAUTLANCINGO (Elektra) — 06:36\n"+
+      "• VILLA FRONTERA — 06:54\n"+
+      "• PLANTA AUDI — 07:50\n"+
+      "Estén 10 min antes en su parada, por favor.";
+    $("avisoText").value = txtC;
+    var opTxt = "Hola Vicente, tu servicio del "+fechaLinda(fecha)+" en la Ruta Central: PeriPlaza 06:09 · Tlaxcalancingo 06:23 · Cuautlancingo 06:36 · Villa Frontera 06:54 · Planta Audi 07:50. Estar 10 min antes en la primera parada.";
+    $("avisoBtns").innerHTML = '<a class="btn small" href="https://wa.me/525642348176?text='+encodeURIComponent(opTxt)+'" target="_blank" rel="noopener">WhatsApp · Operador Vicente</a>';
+    showMsg($("avisoMsg"), "Aviso generado para el Turno Central del "+fechaLinda(fecha)+".", true);
+    return;
+  }
+  fetchProgDia(fecha).then(function(rows){
+    btn.disabled = false; btn.textContent = "Generar aviso";
+    var del = rows.filter(function(r){ return r.turno===turno; });
+    if(!del.length){
+      $("avisoText").value = ""; $("avisoBtns").innerHTML = "";
+      showMsg($("avisoMsg"), "No hay programación del turno "+turno+" en "+fechaLinda(fecha)+".", false);
+      return;
+    }
+    var ent = del.filter(function(r){ return r.tipo==="ENTRADA"; });
+    var sal = del.filter(function(r){ return r.tipo==="SALIDA"; });
+    var plantaEnt = ent.filter(function(r){ return esPlanta(r.usuario); })[0];
+    var plantaSal = sal.filter(function(r){ return esPlanta(r.usuario); })[0];
+    var txt = "Aviso Tata (TCS) — "+fechaLinda(fecha)+" · Turno "+turno+"\n";
+    if(ent.length){
+      txt += "ENTRADA a Planta Audi"+(plantaEnt ? " (llega "+plantaEnt.hora_programada+")" : "")+":\n";
+      ent.forEach(function(r){ if(!esPlanta(r.usuario)) txt += "• "+r.usuario+" — "+r.hora_programada+"\n"; });
+    }
+    if(sal.length){
+      txt += "SALIDA de Planta Audi"+(plantaSal ? " a las "+plantaSal.hora_programada : "")+":\n";
+      sal.forEach(function(r){ if(!esPlanta(r.usuario)) txt += "• "+r.usuario+" — baja "+r.hora_programada+"\n"; });
+    }
+    txt += "Estén 10 min antes en su parada, por favor.";
+    $("avisoText").value = txt;
+    var vistos = {}, btns = "";
+    del.forEach(function(r){
+      if(esPlanta(r.usuario) || vistos[r.usuario]) return;
+      vistos[r.usuario] = 1;
+      var ros = rosterDe(r.usuario);
+      if(ros && ros.tel)
+        btns += '<a class="btn small" href="https://wa.me/52'+ros.tel+'?text='+encodeURIComponent(txt)+'" target="_blank" rel="noopener">WhatsApp · '+esc(r.usuario)+'</a>';
+    });
+    $("avisoBtns").innerHTML = btns;
+    showMsg($("avisoMsg"), "Aviso generado para el turno "+turno+" del "+fechaLinda(fecha)+".", true);
+  });
+});
+$("avisoCopiar").addEventListener("click", function(){
+  var t = $("avisoText").value.trim();
+  if(!t){ showMsg($("avisoMsg"), "Primero genera el aviso del turno.", false); return; }
+  copiarTexto(t, $("avisoMsg"), "Aviso del turno copiado.");
+});
+
+/* ================= Avisos generales ================= */
+$("genCopiar").addEventListener("click", function(){
+  var t = $("genText").value.trim();
+  if(!t){ showMsg($("genMsg"), "Escribe primero el aviso general.", false); return; }
+  copiarTexto(t, $("genMsg"), "Aviso general copiado.");
+});
+$("genWA").addEventListener("click", function(){
+  var t = $("genText").value.trim();
+  if(!t){ showMsg($("genMsg"), "Escribe primero el aviso general.", false); return; }
+  window.open("https://wa.me/?text="+encodeURIComponent(t), "_blank");
+});
+
+/* ================= Concentrado (Excel) ================= */
+$("concBtn").addEventListener("click", function(){
+  var msg = $("concMsg");
+  if(!window.XLSX){ showMsg(msg, "No se cargó la librería de Excel (SheetJS). Revisa tu conexión e inténtalo de nuevo.", false); return; }
+  var btn = $("concBtn"); btn.disabled = true; btn.textContent = "Generando…";
+  fetchSemana().then(function(r){
+    btn.disabled = false; btn.textContent = "Descargar concentrado (Excel)";
+    var aoa = [["Fecha","Día","Turno","Tipo","Orden","Usuario","Hora","Dirección","Teléfono","Liga Maps"]];
+    r.rows.forEach(function(x){
+      var ros = rosterDe(x.usuario);
+      aoa.push([x.fecha, diaCorto(x.fecha), x.turno, x.tipo, x.orden, x.usuario, x.hora_programada,
+        ros ? ros.dir : "", ros ? ros.tel : "",
+        (x.lat!=null && x.lng!=null) ? mapsLink(x.lat, x.lng) : ""]);
+    });
+    var ws = XLSX.utils.aoa_to_sheet(aoa);
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Concentrado");
+    XLSX.writeFile(wb, "concentrado-tata-tcs.xlsx");
+    showMsg(msg, "Concentrado descargado: "+r.rows.length+" paradas de la semana del "+r.desde+" al "+r.hasta+".", true);
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = "Descargar concentrado (Excel)";
+    showMsg(msg, "No se pudo generar el concentrado: "+e.message, false);
+  });
+});
+
+/* ================= Carga desde Excel ================= */
+function fechaDeExcel(v){
+  if(v==null || v==="") return "";
+  if(typeof v==="number"){
+    if(window.XLSX && XLSX.SSF && XLSX.SSF.parse_date_code){
+      var d = XLSX.SSF.parse_date_code(v);
+      if(d) return d.y+"-"+pad(d.m)+"-"+pad(d.d);
+    }
+    return "";
+  }
+  if(v instanceof Date) return v.getFullYear()+"-"+pad(v.getMonth()+1)+"-"+pad(v.getDate());
+  var s = String(v).trim(), m;
+  m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if(m) return m[1]+"-"+pad(parseInt(m[2],10))+"-"+pad(parseInt(m[3],10));
+  m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/); if(m) return m[3]+"-"+pad(parseInt(m[2],10))+"-"+pad(parseInt(m[1],10));
+  return s;
+}
+function horaDeExcel(v){
+  if(v==null || v==="") return "";
+  if(typeof v==="number"){
+    var mins = Math.round(v*24*60);
+    return pad(Math.floor(mins/60)%24)+":"+pad(mins%60);
+  }
+  var s = String(v).trim(), m = s.match(/^(\d{1,2}):(\d{2})/);
+  if(m) return pad(parseInt(m[1],10))+":"+m[2];
+  return s;
+}
+function cargarExcel(){
+  var msg = $("csvMsg");
+  if(!window.XLSX){ showMsg(msg, "No se cargó la librería de Excel (SheetJS). Revisa tu conexión e inténtalo de nuevo.", false); return; }
+  var input = $("xlsxFile");
+  var f = input.files && input.files[0];
+  if(!f){ showMsg(msg, "Elige primero el archivo Excel (.xlsx) de la programación.", false); return; }
+  var btn = $("xlsxBtn"); btn.disabled = true; btn.textContent = "Leyendo…";
+  function listo(){ btn.disabled = false; btn.textContent = "Cargar Excel a la base"; }
+  var reader = new FileReader();
+  reader.onerror = function(){ listo(); showMsg(msg, "No se pudo leer el archivo Excel.", false); };
+  reader.onload = function(){
+    try{
+      var wb = XLSX.read(new Uint8Array(reader.result), { type: "array" });
+      var ws = wb.Sheets[wb.SheetNames[0]];
+      var aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+      if(!aoa.length) throw new Error("la hoja está vacía");
+      var head = aoa[0].map(function(h){ return String(h).trim().toLowerCase(); });
+      function col(){ for(var i=0;i<arguments.length;i++){ var j = head.indexOf(arguments[i]); if(j>=0) return j; } return -1; }
+      var idx = { fecha: col("fecha"), turno: col("turno"), tipo: col("tipo"), orden: col("orden"),
+        usuario: col("usuario"), hora: col("hora","hora_programada"), lat: col("lat"), lng: col("lng") };
+      var faltan = Object.keys(idx).filter(function(k){ return idx[k]<0; });
+      if(faltan.length) throw new Error("faltan columnas en el encabezado: "+faltan.join(", "));
+      var datos = [], errores = [];
+      for(var i=1;i<aoa.length;i++){
+        var r = aoa[i];
+        var vacia = r.every(function(c){ return c==="" || c==null; });
+        if(vacia) continue;
+        function g(k){ var v = r[idx[k]]; return v==null ? "" : v; }
+        var rec = { fecha: fechaDeExcel(g("fecha")), turno: String(g("turno")).replace(/\s+/g,""),
+          tipo: String(g("tipo")).trim().toUpperCase(), orden: parseInt(g("orden"),10),
+          usuario: String(g("usuario")).trim(), hora_programada: horaDeExcel(g("hora")),
+          lat: parseFloat(g("lat")), lng: parseFloat(g("lng")) };
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(rec.fecha) || TURNOS.indexOf(rec.turno)<0 || ["ENTRADA","SALIDA"].indexOf(rec.tipo)<0 ||
+           isNaN(rec.orden) || !rec.usuario || !/^\d{1,2}:\d{2}$/.test(rec.hora_programada) || isNaN(rec.lat) || isNaN(rec.lng)){
+          errores.push("Fila "+(i+1)); continue;
+        }
+        datos.push(rec);
+      }
+      if(!datos.length){
+        listo();
+        showMsg(msg, "Ninguna fila válida en el Excel. Revisa el formato"+(errores.length?" (errores en: "+errores.join(", ")+")":"")+".", false);
+        return;
+      }
+      ejecutarCarga(datos, errores, msg, btn, "Cargar Excel a la base");
+    }catch(e){
+      listo();
+      showMsg(msg, "No se pudo procesar el Excel: "+e.message, false);
+    }
+  };
+  reader.readAsArrayBuffer(f);
+}
+$("xlsxBtn").addEventListener("click", cargarExcel);
+$("xlsxPlantilla").addEventListener("click", function(){
+  var msg = $("csvMsg");
+  if(!window.XLSX){ showMsg(msg, "No se cargó la librería de Excel (SheetJS). Revisa tu conexión e inténtalo de nuevo.", false); return; }
+  var aoa = [["Fecha","Turno","Tipo","Orden","Usuario","Hora","Lat","Lng"],
+    ["2026-12-14","06:00-14:00","ENTRADA",1,"Nombre del usuario","04:30",19.0000,-98.0000],
+    ["2026-12-14","06:00-14:00","ENTRADA",2,"PLANTA AUDI","05:45",19.220867,-97.753045],
+    ["2026-12-14","06:00-14:00","SALIDA",1,"PLANTA AUDI","14:15",19.220867,-97.753045],
+    ["2026-12-14","06:00-14:00","SALIDA",2,"Nombre del usuario","15:35",19.0000,-98.0000]];
+  var ws = XLSX.utils.aoa_to_sheet(aoa);
+  var wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Programación");
+  XLSX.writeFile(wb, "plantilla-programacion-tata.xlsx");
+  showMsg(msg, "Plantilla descargada: plantilla-programacion-tata.xlsx. Llénala y súbela con «Cargar Excel a la base».", true);
+});
+
+/* ================= Tiempo real ================= */
+function subscribeRealtime(){
+  try{
+    if(!window.supabase) return;
+    var client = window.supabase.createClient(SUPA_URL, SUPA_KEY);
+    client.channel("monitor-eventos")
+      .on("postgres_changes", { event:"INSERT", schema:"public", table:"eventos" }, function(payload){
+        if(payload && payload.new && payload.new.fecha===state.fecha){ loadDay(); }
+        loadMapPositions();
+        loadCierres(); loadHistInc();
+      })
+      .subscribe();
+  }catch(e){ /* el refresco de 30 s cubre el tablero */ }
+}
+
+/* ================= Arranque / PIN ================= */
+function ocultarSeccion(t){
+  document.querySelectorAll("h2.sec").forEach(function(h){
+    if(h.textContent.trim()===t){
+      var el=h;
+      while(el && el.tagName!=="FOOTER"){
+        var nx=el.nextElementSibling;
+        el.style.display="none";
+        if(!nx || nx.tagName==="H2") break;
+        el=nx;
+      }
+    }
+  });
+}
+function aplicarModoMonitoreo(){
+  document.title = "Cabina SETTEPI";
+  document.querySelectorAll(".bt").forEach(function(e){ e.textContent = "Cabina SETTEPI"; });
+  ["Descargar PDF","Rol por usuario","Concentrado de la semana","Cargar programación","Conductores y turnos","Avisar asignaciones","Bitácoras de cierre","Aviso en pantalla","Avisos del turno","Avisos generales","Historial de incidencias"].forEach(ocultarSeccion);
+  ["incHistXlsx","incHistCsv","rgXlsx","rgCsv","repXlsx","repCsv","rgDesde","rgHasta","rgMsg","repMsg"].forEach(function(id){
+    var el=$(id); if(!el) return;
+    var p = el.closest ? (el.closest(".toolbar") || el.closest(".btnrow")) : null;
+    if(p) p.style.display="none"; else el.style.display="none";
+  });
+  var d=document.createElement("div");
+  d.className="sec-note";
+  d.innerHTML="<b>Cabina SETTEPI:</b> avisos al conductor, mapa con GPS en tiempo real, itinerario del viaje e históricos por fecha.";
+  var app=$("app"); if(app && app.children.length>1) app.insertBefore(d, app.children[1]); else if(app) app.appendChild(d);
+}
+function entrar(){
+  if(window.MONITOREO) aplicarModoMonitoreo();
+  $("gate").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  state.fecha = todayISO();
+  /* Si hoy no es parte de la Semana 49 precargada y la base aún no responde, se muestra hoy igualmente (vacío honesto). */
+  $("fechaSel").value = state.fecha;
+  if($("bitFecha")){ $("bitFecha").value = state.fecha; $("bitFecha").addEventListener("change", loadCierres); }
+  initMap();
+  if(!window.L) loadLeafletAlt();
+  setTimeout(function(){ if(state.map) state.map.invalidateSize(); }, 900);
+  loadDay(); loadCierres(); loadHistInc(); subscribeRealtime();
+  setInterval(function(){ loadDay(); loadCierres(); loadHistInc(); revisarCambioDia(); }, 30000);
+  setInterval(function(){ renderPos(); renderBoard(); renderMapStatus(); }, 60000); /* frescura «hace X min» */
+}
+$("pinForm").addEventListener("submit", function(e){
+  e.preventDefault();
+  var v=$("pinInput").value.trim();
+  if(v===PIN_OK){ try{ sessionStorage.setItem("tata_pin","1"); }catch(err){} entrar(); }
+  else if(v===PIN_MON){ window.MONITOREO=true; try{ sessionStorage.setItem("tata_pin","m"); }catch(err){} entrar(); }
+  else { $("pinErr").textContent = "PIN incorrecto. Inténtalo de nuevo."; $("pinInput").value=""; }
+});
+try{ var sp=sessionStorage.getItem("tata_pin"); if(sp==="m"){ window.MONITOREO=true; entrar(); } }catch(err){}
+
+$("fechaSel").addEventListener("change", function(){ state.fecha = this.value || todayISO(); if($("bitFecha")) $("bitFecha").value = state.fecha; loadCierres(); seenAlerts = null; $("sosBanner").innerHTML = ""; $("incBanner").innerHTML = ""; var ab = $("alertBanner"); if(ab) ab.innerHTML = ""; loadDay(); });
+$("prevDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha,-1); $("fechaSel").value = state.fecha; loadDay(); });
+$("nextDay").addEventListener("click", function(){ state.fecha = shiftISO(state.fecha, 1); $("fechaSel").value = state.fecha; loadDay(); });
+$("hoyBtn").addEventListener("click", function(){ state.fecha = todayISO(); $("fechaSel").value = state.fecha; loadDay(); });
+$("refreshBtn").addEventListener("click", function(){ var b=this; b.disabled=true; b.textContent="↻ Actualizando…"; limpiarHistoricosYDesplegables(); loadDay(); loadCierres(); loadHistInc(); setTimeout(function(){ b.disabled=false; b.textContent="↻ Actualizar ahora"; },1500); });
+  (function(){ var hoy = new Intl.DateTimeFormat("en-CA",{timeZone:TZ}).format(new Date()); $("rgDesde").value = hoy; $("rgHasta").value = hoy; })();
+  $("rgXlsx").addEventListener("click", function(){ descargarRango("xlsx"); });
+  $("rgCsv").addEventListener("click", function(){ descargarRango("csv"); });
+  $("repXlsx").addEventListener("click", function(){ descargarReporte("xlsx"); });
+  $("repCsv").addEventListener("click", function(){ descargarReporte("csv"); });
+$("soundBtn").addEventListener("click", function(){ sonidoOn = !sonidoOn; this.textContent = sonidoOn ? "🔊 Sonido activado" : "🔇 Sonido silenciado"; if(sonidoOn){ initAudio(); sonar("INCIDENCIA"); } });
+$("csvBtn").addEventListener("click", cargarCSV);
+$("csvEjemplo").addEventListener("click", function(){
+  var f = FALLBACK_PROG.slice(0,3);
+  var txt = "fecha,turno,tipo,orden,usuario,hora_programada,lat,lng\n" + f.map(function(r){
+    return [r.fecha, r.turno, r.tipo, r.orden, '"'+r.usuario+'"', r.hora_programada, r.lat, r.lng].join(",");
+  }).join("\n");
+  showMsg($("csvMsg"), "Ejemplo con las primeras paradas del lunes 07 (Semana 49):\n"+txt, true);
+  $("csvMsg").style.whiteSpace = "pre-wrap";
+});
+$("pdfDia").addEventListener("click", function(){ buildPDF(state.fecha, "Programación Tata (TCS) — "+fechaLinda(state.fecha)); });
+$("pdfSemana").addEventListener("click", function(){
+  var fechas = []; FALLBACK_PROG.forEach(function(r){ if(fechas.indexOf(r.fecha)<0) fechas.push(r.fecha); });
+  fechas.sort();
+  /* Semana = lunes a domingo de la fecha seleccionada */
+  var d = new Date(state.fecha+"T12:00:00"); var dow = (d.getDay()+6)%7;
+  var lunes = shiftISO(state.fecha, -dow), domingo = shiftISO(lunes, 6);
+  var rango = []; for(var i=0;i<7;i++) rango.push(shiftISO(lunes,i));
+  buildPDF(rango, "Programación semanal Tata (TCS) — del "+lunes+" al "+domingo);
+});
+
+/* ================= Conductores y turnos ================= */
+/* Huella de acceso: MISMA función que usa la app del taxista.
+   La entrada es PLACAS + "|" + CONTRASEÑA_EN_MAYÚSCULAS, semilla 49. */
+function gateHash(str, seed){
+  var h1 = 0xdeadbeef ^ (seed | 0), h2 = 0x41c6ce57 ^ (seed | 0);
+  for (var i = 0, ch; i < str.length; i++) {
+    ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16) + "-" + (h1 >>> 0).toString(16);
+}
+var COND_KEYS = [
+  ["E06","Entrada 06:00-14:00"],["S14","Salida 06:00-14:00"],
+  ["E14","Entrada 14:00-22:00"],["S22","Salida 14:00-22:00"],
+  ["E22","Entrada 22:00-06:00"],["S06","Salida 22:00-06:00"]
+];
+var condCache = [];
+function normPlacas(s){ return String(s||"").toUpperCase().replace(/[^A-Z0-9]/g,""); }
+function scopeOpts(v){
+  function o(val, lab){ return '<option value="'+val+'"'+(v===val?" selected":"")+'>'+lab+'</option>'; }
+  return o("","Sin asignar")+o("LV","Lun–Vie")+o("FS","Sáb–Dom")+o("TODO","Toda la semana");
+}
+function turnoSelectsHTML(prefix, turnos){
+  turnos = turnos || {};
+  var h = "";
+  COND_KEYS.forEach(function(k){
+    h += '<label style="display:flex;flex-direction:column;gap:4px;font-size:.85rem">'+esc(k[1])+
+      '<select id="'+prefix+'_'+k[0]+'">'+scopeOpts(turnos[k[0]]||"")+'</select></label>';
+  });
+  return h;
+}
+function leerTurnos(prefix){
+  var t = {};
+  COND_KEYS.forEach(function(k){
+    var el = $(prefix+"_"+k[0]);
+    if(el && el.value) t[k[0]] = el.value;
+  });
+  return t;
+}
+function guardarConductor(id, patch, que){
+  return supaFetch("conductores?id=eq."+id, { method:"PATCH", headers:{ "Prefer":"return=minimal" }, body: JSON.stringify(patch) })
+    .then(function(){
+      condCache.forEach(function(x){ if(String(x.id)===String(id)){ for(var k in patch) x[k]=patch[k]; } });
+      showMsg($("condMsg"), "Guardado ("+que+").", true);
+    })
+    .catch(function(e){ showMsg($("condMsg"), "No se pudo guardar ("+que+"): "+e.message, false); });
+}
+function renderConductores(){
+  var box = $("condList");
+  if(!condCache.length){
+    box.innerHTML = '<p class="empty">No hay conductores en la base todavía. Da de alta el primero con el formulario de abajo.</p>';
+    return;
+  }
+  var html = "";
+  condCache.forEach(function(c){
+    html += '<div class="roluser"><div class="rhead"><span class="rname">'+esc(c.nombre)+'</span>'+
+      '<span class="rtel">'+esc(c.placas)+(c.unidad ? " · "+esc(c.unidad) : "")+'</span></div>';
+    html += '<div class="btnrow" style="align-items:center">'+
+      '<label style="display:flex;gap:8px;align-items:center;min-height:36px"><input type="checkbox" id="cond_act_'+c.id+'"'+(c.activo?" checked":"")+' style="width:22px;height:22px" /> Activo</label>'+
+      '<input type="text" id="cond_pw_'+c.id+'" placeholder="Nueva contraseña (opcional)" aria-label="Nueva contraseña (opcional)" />'+
+      '<button class="btn small" data-cond-del="'+c.id+'">Eliminar</button></div>';
+    html += '<div class="btnrow" style="align-items:flex-end">'+turnoSelectsHTML("cond_"+c.id, c.turnos||{})+'</div>';
+    html += '</div>';
+  });
+  box.innerHTML = html;
+  poblarAvCond();
+  condCache.forEach(function(c){
+    $("cond_act_"+c.id).addEventListener("change", function(){
+      guardarConductor(c.id, { activo: this.checked }, "activo");
+    });
+    COND_KEYS.forEach(function(k){
+      $("cond_"+c.id+"_"+k[0]).addEventListener("change", function(){
+        guardarConductor(c.id, { turnos: leerTurnos("cond_"+c.id) }, "turnos");
+      });
+    });
+    $("cond_pw_"+c.id).addEventListener("change", function(){
+      var v = this.value.trim(), self = this;
+      if(!v) return;
+      guardarConductor(c.id, { clave_hash: gateHash(normPlacas(c.placas)+"|"+v.toUpperCase(), 49) }, "contraseña")
+        .then(function(){ self.value = ""; });
+    });
+  });
+  box.querySelectorAll("[data-cond-del]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var id = this.getAttribute("data-cond-del");
+      var c = condCache.filter(function(x){ return String(x.id)===String(id); })[0];
+      if(!confirm("¿Eliminar a "+(c ? c.nombre : "este conductor")+" ("+(c ? c.placas : "")+")? Ya no podrá entrar a la app del taxista.")) return;
+      supaFetch("conductores?id=eq."+id, { method:"DELETE", headers:{ "Prefer":"return=minimal" } })
+        .then(function(){ showMsg($("condMsg"), "Conductor eliminado.", true); cargarConductores(); })
+        .catch(function(e){ showMsg($("condMsg"), "No se pudo eliminar: "+e.message, false); });
+    });
+  });
+}
+function cargarConductores(){
+  return supaFetch("conductores?select=*&order=nombre.asc").then(function(rows){
+    condCache = rows || [];
+    renderConductores();
+  }).catch(function(e){
+    $("condList").innerHTML = '<p class="empty">No se pudo leer la tabla de conductores: '+esc(e.message)+'</p>';
+  });
+}
+$("condRecargar").addEventListener("click", cargarConductores);
+$("ncTurnos").innerHTML = turnoSelectsHTML("nc", {});
+$("condAlta").addEventListener("click", function(){
+  var nombre = $("ncNombre").value.trim();
+  var placas = normPlacas($("ncPlacas").value);
+  var unidad = $("ncUnidad").value.trim();
+  var clave = $("ncClave").value.trim();
+  if(!nombre || !placas || !clave){
+    showMsg($("condMsg"), "Faltan datos: nombre, placas y contraseña son obligatorios.", false);
+    return;
+  }
+  var fila = { nombre: nombre, placas: placas, unidad: unidad, activo: true,
+    clave_hash: gateHash(placas+"|"+clave.toUpperCase(), 49), turnos: leerTurnos("nc") };
+  var btn = $("condAlta"); btn.disabled = true; btn.textContent = "Guardando…";
+  supaFetch("conductores", { method:"POST", headers:{ "Prefer":"return=minimal" }, body: JSON.stringify(fila) })
+    .then(function(){
+      btn.disabled = false; btn.textContent = "Guardar conductor";
+      $("ncNombre").value = ""; $("ncPlacas").value = ""; $("ncUnidad").value = ""; $("ncClave").value = "";
+      showMsg($("condMsg"), "Conductor dado de alta: "+nombre+" ("+placas+"). Ya puede entrar a la app del taxista con esas placas y su contraseña.", true);
+      cargarConductores();
+    })
+    .catch(function(e){
+      btn.disabled = false; btn.textContent = "Guardar conductor";
+      showMsg($("condMsg"), "No se pudo dar de alta: "+e.message+" (revisa que las placas no estén repetidas).", false);
+    });
+});
+cargarConductores();
+
+/* ================= Avisos al conductor (overlay en su app) ================= */
+function poblarAvCond(){
+  var sel = $("avCond");
+  var prev = sel.value;
+  sel.innerHTML = "";
+  condCache.filter(function(c){ return c.activo; }).forEach(function(c){
+    var o = document.createElement("option");
+    o.value = c.placas; o.textContent = c.nombre + " · " + c.placas;
+    sel.appendChild(o);
+  });
+  if(prev) sel.value = prev;
+  if(!sel.options.length) sel.innerHTML = '<option value="">Sin conductores activos</option>';
+}
+document.querySelectorAll("[data-av-preset]").forEach(function(b){
+  b.addEventListener("click", function(){ $("avTexto").value = this.getAttribute("data-av-preset"); });
+});
+$("avEnviar").addEventListener("click", function(){
+  var placas = $("avCond").value;
+  var texto = $("avTexto").value.trim();
+  var seg = parseInt($("avSeg").value, 10) || 12;
+  if(seg < 5) seg = 5; if(seg > 60) seg = 60;
+  if(!placas){ showMsg($("avMsg"), "No hay conductor seleccionado.", false); return; }
+  if(!texto){ showMsg($("avMsg"), "Escribe el aviso primero.", false); return; }
+  var btn = this; btn.disabled = true; btn.textContent = "Enviando…";
+  supaFetch("eventos", { method:"POST", headers:{ "Prefer":"return=minimal" }, body: JSON.stringify({
+    fecha: todayISO(), turno: "", tipo_evento: "AVISO_CONDUCTOR", usuario: placas,
+    lat: null, lng: null, km: null, nota: JSON.stringify({ msg: texto, seg: seg })
+  }) }).then(function(){
+    btn.disabled = false; btn.textContent = "Enviar aviso al conductor";
+    showMsg($("avMsg"), "Aviso enviado: se sobrepondrá en la app de " + placas + " por " + seg + " segundos.", true);
+    $("avTexto").value = "";
+    loadDay();
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = "Enviar aviso al conductor";
+    showMsg($("avMsg"), "No se pudo enviar: " + e.message, false);
+  });
+});
+function renderAvEnviados(){
+  var box = $("avEnviados");
+  var avs = state.eventos.filter(function(e){ return e.tipo_evento==="AVISO_CONDUCTOR"; });
+  if(!avs.length){ box.innerHTML = ""; return; }
+  box.innerHTML = '<div style="margin-top:10px;font-weight:700">Avisos enviados este día</div>' + avs.slice().reverse().map(function(e){
+    var msg = e.nota || ""; try{ msg = JSON.parse(msg).msg || msg; }catch(x){}
+    return '<div class="rline" style="margin-top:4px"><span>' + esc(horaDe(e.created_at)) + ' h · ' + esc(e.usuario||"") + '</span><span>' + esc(msg) + '</span></div>';
+  }).join("");
+}
+
+/* ================= Aviso en pantalla (Monitor + Cabina) ================= */
+$("avPanPublicar").addEventListener("click", function(){
+  var texto = $("avPanTexto").value.trim();
+  if(!texto){ showMsg($("avPanMsg"), "Escribe el aviso primero.", false); return; }
+  var btn = this; btn.disabled = true; btn.textContent = "Publicando…";
+  supaFetch("eventos", { method:"POST", headers:{ "Prefer":"return=minimal" }, body: JSON.stringify({
+    fecha: todayISO(), turno: "", tipo_evento: "AVISO_PANTALLA", usuario: "PANTALLA",
+    lat: null, lng: null, km: null, nota: JSON.stringify({ msg: texto })
+  }) }).then(function(){
+    btn.disabled = false; btn.textContent = "Publicar aviso en pantalla";
+    showMsg($("avPanMsg"), "Aviso publicado: ya se ve en el Monitor y en la Cabina.", true);
+    $("avPanTexto").value = "";
+    loadDay();
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = "Publicar aviso en pantalla";
+    showMsg($("avPanMsg"), "No se pudo publicar: " + e.message, false);
+  });
+});
+$("avPanQuitar").addEventListener("click", function(){
+  var btn = this; btn.disabled = true; btn.textContent = "Quitando…";
+  supaFetch("eventos?tipo_evento=eq.AVISO_PANTALLA&fecha=eq." + todayISO(), { method:"DELETE", headers:{ "Prefer":"return=minimal" } }).then(function(){
+    btn.disabled = false; btn.textContent = "Quitar aviso";
+    showMsg($("avPanMsg"), "Aviso retirado de las pantallas.", true);
+    loadDay();
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = "Quitar aviso";
+    showMsg($("avPanMsg"), "No se pudo quitar: " + e.message, false);
+  });
+});
+
+/* ================= Avisar asignaciones ================= */
+$("asigFecha").value = todayISO();
+var asigTextoTodos = "";
+function mensajeAsignacion(nombre, fecha, turno, ent, sal, plantaEnt, plantaSal){
+  var t = "Hola "+nombre+", tienes servicio asignado en el transporte Tata (TCS) a Planta Audi.\n"+
+    fechaLinda(fecha)+" · Turno "+turno+":\n";
+  if(ent) t += "• Entrada: te recogen a las "+ent.hora_programada+(plantaEnt ? " (llegada a planta "+plantaEnt.hora_programada+")" : "")+".\n";
+  if(sal) t += "• Salida: "+(plantaSal ? "salen de planta a las "+plantaSal.hora_programada+"; " : "")+"te dejan en tu parada a las "+sal.hora_programada+".\n";
+  t += "Por favor estate 10 min antes en tu parada. Gracias.";
+  return t;
+}
+$("asigGen").addEventListener("click", function(){
+  var fecha = $("asigFecha").value || todayISO();
+  var turno = $("asigTurno").value;
+  var btn = $("asigGen"); btn.disabled = true; btn.textContent = "Generando…";
+  fetchProgDia(fecha).then(function(rows){
+    btn.disabled = false; btn.textContent = "Generar avisos";
+    var box = $("asigList");
+    var del = rows.filter(function(r){ return r.turno===turno; });
+    if(!del.length){
+      box.innerHTML = ""; asigTextoTodos = "";
+      showMsg($("asigMsg"), "No hay programación del turno "+turno+" en "+fechaLinda(fecha)+".", false);
+      return;
+    }
+    var plantaEnt = del.filter(function(r){ return esPlanta(r.usuario) && r.tipo==="ENTRADA"; })[0] || null;
+    var plantaSal = del.filter(function(r){ return esPlanta(r.usuario) && r.tipo==="SALIDA"; })[0] || null;
+    var porU = {};
+    del.forEach(function(r){
+      if(esPlanta(r.usuario)) return;
+      porU[r.usuario] = porU[r.usuario] || {};
+      if(r.tipo==="ENTRADA") porU[r.usuario].ent = r; else if(r.tipo==="SALIDA") porU[r.usuario].sal = r;
+    });
+    var usuarios = Object.keys(porU);
+    var ordenRoster = ROSTER.map(function(r){ return r.nombre; });
+    usuarios.sort(function(a,b){
+      var ia = ordenRoster.indexOf(a), ib = ordenRoster.indexOf(b);
+      if(ia<0 && ib<0) return a<b ? -1 : 1;
+      if(ia<0) return 1; if(ib<0) return -1; return ia-ib;
+    });
+    var html = "", todos = [];
+    usuarios.forEach(function(u){
+      var p = porU[u];
+      var txt = mensajeAsignacion(u, fecha, turno, p.ent||null, p.sal||null, plantaEnt, plantaSal);
+      todos.push(txt);
+      var ros = rosterDe(u);
+      html += '<div class="roluser"><div class="rhead"><span class="rname">'+esc(u)+'</span>'+
+        '<span class="rtel">'+(ros && ros.tel ? "Tel. "+esc(ros.tel) : "Sin teléfono en el roster")+'</span></div>'+
+        '<div class="rline"><span style="white-space:pre-wrap">'+esc(txt)+'</span></div>';
+      if(ros && ros.tel)
+        html += '<div class="wabtns"><a class="btn small primary" href="https://wa.me/52'+ros.tel+'?text='+encodeURIComponent(txt)+'" target="_blank" rel="noopener">Avisar por WhatsApp</a></div>';
+      else
+        html += '<div class="rnone">Sin teléfono en el roster: no se puede generar el aviso por WhatsApp.</div>';
+      html += '</div>';
+    });
+    box.innerHTML = html;
+    asigTextoTodos = todos.join("\n\n");
+    showMsg($("asigMsg"), "Avisos generados para "+usuarios.length+" usuario(s) del turno "+turno+" del "+fechaLinda(fecha)+".", true);
+  });
+});
+$("incHistXlsx").addEventListener("click", function(){ descargarHistInc("xlsx"); });
+$("incHistCsv").addEventListener("click", function(){ descargarHistInc("csv"); });
+$("asigCopiar").addEventListener("click", function(){
+  if(!asigTextoTodos){ showMsg($("asigMsg"), "Primero genera los avisos.", false); return; }
+  copiarTexto(asigTextoTodos, $("asigMsg"), "Todos los avisos copiados.");
+});
+</script>
+</body>
+</html>
