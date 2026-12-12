@@ -146,6 +146,18 @@
   .stop .maps{flex:none;font-size:.85rem;font-weight:600;white-space:nowrap;padding:6px 4px}
   .empty{padding:18px 16px;color:var(--ink2);font-size:.95rem}
 
+  /* ---------- Especiales (v40) ---------- */
+  .esp-marker{position:relative;width:66px;height:54px}
+  .esp-pin{position:absolute;left:0;bottom:0;width:46px;height:46px;border-radius:50%;background:#FFD600;border:3px solid #00598F;box-shadow:0 0 0 6px rgba(255,214,0,.35),0 3px 10px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-family:"Barlow Semi Condensed",sans-serif;font-weight:800;font-size:1.35rem;color:#1c2430}
+  .esp-label{position:absolute;top:0;right:0;background:#00598F;border:1px solid #003d63;color:#fff;font-family:"Barlow Semi Condensed",sans-serif;font-weight:700;font-size:.78rem;letter-spacing:.03em;padding:1px 6px;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.25);white-space:nowrap;text-align:center;line-height:1.15}
+  .esp-label .unit-ap{color:#FFD600}
+  .chip.esp{background:#FFD600;color:#1c2430}
+  .esp-ruta{padding:11px 16px;border-bottom:1px solid var(--line);font-size:.93rem}
+  .esp-horas{display:flex;gap:14px;flex-wrap:wrap;padding:9px 16px;font-size:.9rem;color:var(--ink2);border-bottom:1px solid var(--line)}
+  .esp-horas b{color:var(--ink)}
+  .esp-dl{display:flex;gap:8px;flex-wrap:wrap;padding:11px 16px;align-items:center}
+  .esp-dl .btn{font-size:12px;padding:5px 12px}
+
   /* ---------- Forms / sections ---------- */
   .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:16px}
   .panel + .panel{margin-top:14px}
@@ -253,6 +265,10 @@
   <h2 class="sec">Tablero</h2>
   <p class="sec-note" id="boardNote">Paradas programadas del día contra la hora real en que cada usuario subió o bajó, según lo que reporta la app del taxista.</p>
   <div class="grid" id="board"></div>
+
+  <h2 class="sec">Especiales del día</h2>
+  <p class="sec-note">Servicios especiales de la fecha seleccionada, reportados por los operadores desde su app «Punto a Punto Especiales»: estado en vivo, horas programadas contra reales y el recorrido descargable en CSV o KML para subirlo a Google My Maps.</p>
+  <div class="grid" id="espList"></div>
 
 
   <h2 class="sec">Descargar PDF</h2>
@@ -479,7 +495,7 @@ var DIAS = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"
 var MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 
 /* ================= Estado ================= */
-var state = { fecha: null, prog: [], eventos: [], progSource: "base", connOk: false, lastSync: null, posiciones: null, map: null, markers: {}, mapFitted: false };
+var state = { fecha: null, prog: [], eventos: [], progSource: "base", connOk: false, lastSync: null, posiciones: null, map: null, markers: {}, mapFitted: false, esp: null, espMarkers: {} };
 
 /* ================= Utilidades ================= */
 function $(id){ return document.getElementById(id); }
@@ -583,7 +599,7 @@ function loadDay(){
     } else setConn(true);
     markSync();
     renderBoard(); renderPos(); renderSos(); renderIncidencias(); renderAlertasUbic(); renderAvisoPantalla(); checarSonidos(); renderAvEnviados();
-    loadMapPositions();
+    loadMapPositions(); loadEspeciales();
   });
 }
 
@@ -769,6 +785,34 @@ function renderMap(){
     } else if(state.markers[u.id]){
       state.map.removeLayer(state.markers[u.id]);
       delete state.markers[u.id];
+    }
+  });
+  /* Especiales activos (v40): pin amarillo «E» por servicio con INICIO y sin
+     TERMINO, en su último evento con GPS. Al terminar, el pin desaparece. */
+  var espActivos = {};
+  if(state.esp && state.esp.ok){
+    state.esp.servicios.forEach(function(s){
+      var info = espInfoDe(s);
+      if(!info.activo || !info.ultimoGPS) return;
+      espActivos[s.folio] = { s: s, ev: info.ultimoGPS };
+    });
+  }
+  Object.keys(espActivos).forEach(function(f){
+    var a = espActivos[f], s = a.s, ev = a.ev;
+    var ll = [Number(ev.lat), Number(ev.lng)];
+    bounds.push(ll);
+    var key = "esp" + f;
+    if(state.espMarkers[key]){
+      state.espMarkers[key].setLatLng(ll);
+      state.espMarkers[key].setPopupContent(espPopupHtml(s, ev));
+    } else {
+      state.espMarkers[key] = L.marker(ll, { icon: espMarkerIcon(s) }).addTo(state.map).bindPopup(espPopupHtml(s, ev));
+    }
+  });
+  Object.keys(state.espMarkers).forEach(function(key){
+    if(!espActivos[key.slice(3)]){
+      state.map.removeLayer(state.espMarkers[key]);
+      delete state.espMarkers[key];
     }
   });
   if(bounds.length){
@@ -960,7 +1004,15 @@ function verRecorrido(cierreId){
         state.map.fitBounds(L.latLngBounds(linea).pad(0.12));
         var b = $("rutaOffBtn"); if(b) b.classList.remove("hidden");
         var kmTxt = (kmRuta != null ? kmRuta.toFixed(1) : (kmApp != null ? kmApp.toFixed(1) : "—"));
-        $("rutaInfo").innerHTML = "<b>" + (esCalles ? "Ruta por calles" : "Ruta por puntos GPS") + "</b> · " + esc(u.tipo) + " " + esc(u.placas) + " · " + kmTxt + " km" + (durMin != null ? " · " + durMin + " min" : "") + (inicio ? " · " + horaDe(inicio.created_at) + " → " + horaDe(c.created_at) + " h" : "");
+        /* Datos del viaje para descargar CSV/KML (v40): paradas reales + GPS. */
+        var ptsViaje = [];
+        if(inicio && inicio.lat != null) ptsViaje.push({ name: "Inicio " + horaDe(inicio.created_at) + " h", desc: u.tipo + " " + u.placas + " · " + (c.turno || ""), lat: Number(inicio.lat), lng: Number(inicio.lng) });
+        marcas.forEach(function(mk){ ptsViaje.push({ name: mk.acc + " " + mk.usuario + " " + mk.hora + " h", desc: u.tipo + " " + u.placas + " · " + (c.turno || ""), lat: mk.lat, lng: mk.lng }); });
+        pts.forEach(function(p){ ptsViaje.push({ name: "GPS", desc: u.tipo + " " + u.placas + " · " + (c.turno || ""), lat: p[0], lng: p[1] }); });
+        ptsViaje.push({ name: "Cierre " + horaDe(c.created_at) + " h", desc: u.tipo + " " + u.placas + " · " + (c.turno || ""), lat: pts[pts.length - 1][0], lng: pts[pts.length - 1][1] });
+        window._viajeTaxi = { nombre: "recorrido-" + String(c.turno || "taxi").replace(/[^A-Za-z0-9]+/g, "-") + "-" + (c.fecha || ""), puntos: ptsViaje, linea: linea };
+        $("rutaInfo").innerHTML = "<b>" + (esCalles ? "Ruta por calles" : "Ruta por puntos GPS") + "</b> · " + esc(u.tipo) + " " + esc(u.placas) + " · " + kmTxt + " km" + (durMin != null ? " · " + durMin + " min" : "") + (inicio ? " · " + horaDe(inicio.created_at) + " → " + horaDe(c.created_at) + " h" : "") +
+          ' &nbsp; <button class="btn" type="button" style="font-size:12px;padding:4px 10px" onclick="descargarViajeTaxi(\'csv\')">Descargar CSV</button> <button class="btn" type="button" style="font-size:12px;padding:4px 10px" onclick="descargarViajeTaxi(\'kml\')">Descargar KML</button>';
         $("rutaInfo").classList.remove("hidden");
         $("liveMap").scrollIntoView({ behavior: "smooth", block: "center" });
       }
@@ -990,6 +1042,254 @@ function verRecorrido(cierreId){
         .catch(function(){ dibujar(pts, false, null); });
     })
     .catch(function(){ alert("No se pudo leer el recorrido de la base."); });
+}
+
+/* ================= Descargas CSV / KML (v40, para Google My Maps) ================= */
+function csvCell(v){
+  var s = String(v == null ? "" : v);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function descargarTexto(nombre, texto, mime){
+  var blob = new Blob([texto], { type: (mime || "text/plain") + ";charset=utf-8" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = nombre;
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 400);
+}
+function puntosACSV(puntos){
+  var out = "name,description,latitude,longitude";
+  puntos.forEach(function(p){ out += "\n" + [csvCell(p.name), csvCell(p.desc), p.lat, p.lng].join(","); });
+  return out;
+}
+function puntosAKML(nombreDoc, puntos, linea){
+  var x = '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>' + esc(nombreDoc) + "</name>";
+  puntos.forEach(function(p){
+    x += "<Placemark><name>" + esc(p.name) + "</name><description>" + esc(p.desc || "") + "</description><Point><coordinates>" + p.lng + "," + p.lat + ",0</coordinates></Point></Placemark>";
+  });
+  if(linea && linea.length >= 2){
+    x += '<Placemark><name>Recorrido</name><LineString><tessellate>1</tessellate><coordinates>' +
+      linea.map(function(p){ return p[1] + "," + p[0] + ",0"; }).join(" ") + "</coordinates></LineString></Placemark>";
+  }
+  return x + "</Document></kml>";
+}
+function descargarPuntos(puntos, linea, nombreBase, formato){
+  if(!puntos.length){ alert("Este recorrido todavía no tiene puntos GPS para descargar."); return; }
+  if(formato === "kml") descargarTexto(nombreBase + ".kml", puntosAKML(nombreBase, puntos, linea), "application/vnd.google-earth.kml+xml");
+  else descargarTexto(nombreBase + ".csv", puntosACSV(puntos), "text/csv");
+}
+function descargarViajeTaxi(formato){
+  var v = window._viajeTaxi;
+  if(!v){ alert("Primero abre un recorrido con «Ver recorrido»."); return; }
+  descargarPuntos(v.puntos, v.linea, v.nombre, formato);
+}
+
+/* ===== Descarga DIRECTA desde la fila de Bitácoras (v40, pedido de Hector 2026-12-12) =====
+   Arma el viaje de la fila con la misma lógica de verRecorrido() (mismo INICIO,
+   misma ventana inicio→cierre, mismas marcas) pero sin abrir la vista del mapa,
+   y lo baja en CSV/KML con los generadores de arriba. La línea del KML es la
+   polilínea de puntos GPS (igual que el respaldo de verRecorrido sin OSRM). */
+function descargarViajeFila(cierreId, formato){
+  var c = (state.cierresRows || []).filter(function(e){ return String(e.id) === String(cierreId); })[0];
+  if(!c){ alert("No se encontró ese cierre."); return; }
+  var unidad = unidadDeEvento(c);
+  var u = UNIDADES.filter(function(x){ return x.id === unidad; })[0] || UNIDADES[0];
+  var tipoC = (String(c.nota || "").match(/ENTRADA|SALIDA/i) || [""])[0].toUpperCase();
+  supaFetch("eventos?select=*&fecha=eq." + encodeURIComponent(c.fecha || "") + "&order=created_at.asc&limit=3000")
+    .then(function(rows){
+      rows = rows || [];
+      var cierreT = new Date(c.created_at).getTime();
+      var inicio = null;
+      rows.forEach(function(e){
+        if(unidadDeEvento(e) !== unidad || e.turno !== c.turno) return;
+        if(e.tipo_evento === "INICIO" && new Date(e.created_at).getTime() <= cierreT){
+          var m = String(e.nota || "").match(/ENTRADA|SALIDA/i);
+          if(!tipoC || (m && m[0].toUpperCase() === tipoC)) inicio = e;
+        }
+      });
+      var desde = inicio ? new Date(inicio.created_at).getTime() : 0;
+      var pts = rows.filter(function(e){
+        var t = new Date(e.created_at).getTime();
+        return unidadDeEvento(e) === unidad && e.lat != null && e.lng != null && t >= desde && t <= cierreT;
+      }).map(function(e){ return [Number(e.lat), Number(e.lng)]; });
+      if(pts.length < 2){ alert("Este servicio no tiene posiciones GPS suficientes para descargar el recorrido (pudo ser una prueba sin movimiento)."); return; }
+      var marcas = [];
+      rows.forEach(function(e){
+        var t = new Date(e.created_at).getTime();
+        if(unidadDeEvento(e) !== unidad || e.lat == null || e.lng == null || t < desde || t > cierreT) return;
+        if(e.tipo_evento !== "SUBIO" && e.tipo_evento !== "LLEGO_PLANTA") return;
+        var acc = /Bajó/i.test(e.nota || "") ? "Bajó" : (e.tipo_evento === "LLEGO_PLANTA" ? "Llegada" : "Subió");
+        marcas.push({ lat: Number(e.lat), lng: Number(e.lng), usuario: e.usuario || "PLANTA AUDI", hora: horaDe(e.created_at), acc: acc });
+      });
+      var ptsViaje = [];
+      if(inicio && inicio.lat != null) ptsViaje.push({ name: "Inicio " + horaDe(inicio.created_at) + " h", desc: u.tipo + " " + u.placas + " · " + (c.turno || ""), lat: Number(inicio.lat), lng: Number(inicio.lng) });
+      marcas.forEach(function(mk){ ptsViaje.push({ name: mk.acc + " " + mk.usuario + " " + mk.hora + " h", desc: u.tipo + " " + u.placas + " · " + (c.turno || ""), lat: mk.lat, lng: mk.lng }); });
+      pts.forEach(function(p){ ptsViaje.push({ name: "GPS", desc: u.tipo + " " + u.placas + " · " + (c.turno || ""), lat: p[0], lng: p[1] }); });
+      ptsViaje.push({ name: "Cierre " + horaDe(c.created_at) + " h", desc: u.tipo + " " + u.placas + " · " + (c.turno || ""), lat: pts[pts.length - 1][0], lng: pts[pts.length - 1][1] });
+      var nombreBase = "recorrido-" + String(c.turno || "taxi").replace(/[^A-Za-z0-9]+/g, "-") + "-" + (c.fecha || "");
+      if(formato === "kmz") descargarKMZ(ptsViaje, pts, nombreBase);
+      else descargarPuntos(ptsViaje, pts, nombreBase, formato);
+    })
+    .catch(function(){ alert("No se pudo leer el recorrido de la base."); });
+}
+
+/* KMZ = el mismo KML dentro de un ZIP (doc.kml). JSZip se carga del CDN solo
+   al primer clic; si el CDN falla, se avisa y no se rompe nada. */
+var _jszipPromise = null;
+function cargarJSZip(){
+  if(window.JSZip) return Promise.resolve(window.JSZip);
+  if(_jszipPromise) return _jszipPromise;
+  _jszipPromise = new Promise(function(resolve, reject){
+    var s = document.createElement("script");
+    s.src = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
+    s.onload = function(){ if(window.JSZip) resolve(window.JSZip); else reject(new Error("JSZip no disponible")); };
+    s.onerror = function(){ reject(new Error("CDN JSZip no cargó")); };
+    document.head.appendChild(s);
+  });
+  _jszipPromise.catch(function(){ _jszipPromise = null; });
+  return _jszipPromise;
+}
+function descargarKMZ(puntos, linea, nombreBase){
+  if(!puntos.length){ alert("Este recorrido todavía no tiene puntos GPS para descargar."); return; }
+  cargarJSZip().then(function(JSZip){
+    var zip = new JSZip();
+    zip.file("doc.kml", puntosAKML(nombreBase, puntos, linea));
+    return zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+  }).then(function(blob){
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = nombreBase + ".kmz";
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 400);
+  }).catch(function(){ alert("No se pudo generar el KMZ, usa el KML."); });
+}
+
+/* ================= Servicios especiales (v40) ================= */
+function loadEspeciales(){
+  var fecha = state.fecha;
+  return Promise.allSettled([
+    supaFetch("servicios_especiales?select=*&fecha=eq." + fecha + "&order=folio.asc"),
+    supaFetch("eventos_especiales?select=*&fecha=eq." + fecha + "&order=created_at.asc&limit=3000"),
+    supaFetch("paradas_especiales?select=*&fecha=eq." + fecha + "&order=folio.asc,orden.asc")
+  ]).then(function(res){
+    if(state.fecha !== fecha) return; /* el día cambió mientras cargaba */
+    var okS = res[0].status === "fulfilled";
+    state.esp = {
+      ok: okS,
+      servicios: okS ? (res[0].value || []) : [],
+      eventos: res[1].status === "fulfilled" ? (res[1].value || []) : [],
+      paradas: res[2].status === "fulfilled" ? (res[2].value || []) : []
+    };
+    renderEspeciales();
+    renderMap();
+  }).catch(function(){
+    if(state.fecha !== fecha) return;
+    state.esp = { ok: false, servicios: [], eventos: [], paradas: [] };
+    renderEspeciales();
+  });
+}
+function espEventosDe(s){
+  if(!state.esp) return [];
+  return state.esp.eventos.filter(function(e){ return String(e.folio) === String(s.folio); });
+}
+function espInfoDe(s){
+  var evs = espEventosDe(s);
+  function primero(tipo, desde, hasta){
+    return evs.filter(function(e){
+      if(e.tipo_evento !== tipo) return false;
+      var t = new Date(e.created_at).getTime();
+      return (desde == null || t >= desde) && (hasta == null || t <= hasta);
+    })[0] || null;
+  }
+  var ini = primero("INICIO");
+  var iniT = ini ? new Date(ini.created_at).getTime() : null;
+  var term = ini ? primero("TERMINO", iniT) : null;
+  var termT = term ? new Date(term.created_at).getTime() : null;
+  var punto = ini ? primero("EN_PUNTO", iniT, termT) : null;
+  var estado = !ini ? "Sin iniciar" : (term ? "Terminado" : (punto ? "En el punto" : "En curso"));
+  var conGPS = evs.filter(function(e){ return e.lat != null && e.lng != null; });
+  return { ini: ini, punto: punto, term: term, estado: estado,
+           activo: !!ini && !term,
+           ultimoGPS: conGPS.length ? conGPS[conGPS.length - 1] : null };
+}
+function espMarkerIcon(s){
+  return L.divIcon({
+    className: "esp-wrap",
+    html: '<div class="esp-marker"><div class="esp-pin">E</div><div class="esp-label">' + esc(s.placas || "ESP") + '<div class="unit-ap">Folio ' + esc(s.folio) + "</div></div></div>",
+    iconSize: [66, 68], iconAnchor: [23, 54], popupAnchor: [12, -50]
+  });
+}
+function espPopupHtml(s, ev){
+  var h = '<div class="pop"><div class="pop-t">Especial · Folio ' + esc(s.folio) + " · " + esc(s.cliente || "") + "</div>" +
+    "<div>Operador: <b>" + esc(s.operador || "—") + "</b> · ECO " + esc(s.eco || "—") + " · " + esc(s.placas || "") + "</div>" +
+    "<div>Último reporte: " + esc(ev.tipo_evento || "GPS") + " · " + esc(horaDe(ev.created_at)) + " h (" + esc(haceTexto(ev.created_at)) + ")</div>";
+  if(ev.km != null) h += "<div>" + Number(ev.km).toFixed(1) + " km acumulados</div>";
+  h += '<div style="margin-top:6px"><a href="' + esc(mapsLink(ev.lat, ev.lng)) + '" target="_blank" rel="noopener">Abrir en Google Maps</a></div></div>';
+  return h;
+}
+function renderEspeciales(){
+  var box = $("espList");
+  if(!box) return;
+  if(!state.esp){ box.innerHTML = '<div class="card"><div class="empty">Cargando servicios especiales…</div></div>'; return; }
+  if(!state.esp.ok){ box.innerHTML = '<div class="card"><div class="empty">Sin datos de especiales para esta fecha (las tablas de especiales aún no están listas o la base no respondió).</div></div>'; return; }
+  if(!state.esp.servicios.length){ box.innerHTML = '<div class="card"><div class="empty">No hay servicios especiales cargados para este día.</div></div>'; return; }
+  var html = "";
+  state.esp.servicios.forEach(function(s){
+    var info = espInfoDe(s);
+    var chipCls = info.estado === "Terminado" ? "chip ok" : (info.estado === "En el punto" ? "chip warn" : (info.estado === "En curso" ? "chip esp" : "chip"));
+    var chips = '<span class="' + chipCls + '">' + info.estado + "</span>";
+    if(String(s.modo || "").toLowerCase() === "itinerario") chips += '<span class="chip">Itinerario</span>';
+    if(s.tipo_unidad) chips += '<span class="chip">' + esc(s.tipo_unidad) + "</span>";
+    html += '<section class="card"><header><span class="tt"><span class="tipo">Folio ' + esc(s.folio) + "</span> · " + esc(s.cliente || "") + '</span><span class="meta">' + chips + "</span></header>";
+    html += '<div class="esp-ruta"><b>' + esc(s.origen || "—") + " → " + esc(s.destino || "—") + "</b><br>" +
+      "Operador: <b>" + esc(s.operador || "—") + "</b> · ECO " + esc(s.eco || "—") + " · " + esc(s.placas || "") +
+      (s.coordinador ? " · Coord.: " + esc(s.coordinador) : "") + "</div>";
+    html += '<div class="esp-horas"><span>Programado: inicio <b>' + esc(s.hora_inicio || "—") + " h</b> · regreso <b>" + esc(s.hora_regreso || "—") + " h</b></span>" +
+      "<span>Real: inicio <b>" + (info.ini ? horaDe(info.ini.created_at) + " h" : "—") + "</b> · en el punto <b>" + (info.punto ? horaDe(info.punto.created_at) + " h" : "—") + "</b> · término <b>" + (info.term ? horaDe(info.term.created_at) + " h" : "—") + "</b></span></div>";
+    if(String(s.modo || "").toLowerCase() === "itinerario"){
+      var paradas = state.esp.paradas.filter(function(p){ return String(p.folio) === String(s.folio); })
+        .sort(function(a, b){ return (a.orden || 0) - (b.orden || 0); });
+      var reales = espEventosDe(s).filter(function(e){ return e.tipo_evento === "PARADA"; });
+      var usadosP = {};
+      paradas.forEach(function(p, idx){
+        var ev = reales.filter(function(e){ return !usadosP[e.id] && e.parada && normName(e.parada) === normName(p.nombre); })[0]
+              || reales.filter(function(e){ return !usadosP[e.id]; })[idx] || null;
+        if(ev) usadosP[ev.id] = true;
+        html += '<div class="stop' + (ev ? " done" : "") + '"><span class="n">' + (ev ? "✓" : (p.orden != null ? p.orden : idx + 1)) + "</span>" +
+          '<span class="who"><span class="name">' + esc(p.nombre) + '</span><span class="times" style="display:flex"><span>Programada: <b>' + esc(p.hora_programada || "—") + ' h</b></span><span>Real: ' + (ev ? '<span class="real-ok">' + horaDe(ev.created_at) + " h</span>" : "<b>pendiente</b>") + "</span></span></span>" +
+          (p.lat != null ? '<a class="maps" href="' + esc(mapsLink(p.lat, p.lng)) + '" target="_blank" rel="noopener">Maps</a>' : "") + "</div>";
+      });
+      if(!paradas.length) html += '<div class="esp-ruta">Este servicio es de itinerario pero aún no tiene paradas cargadas.</div>';
+    }
+    html += '<div class="esp-dl"><span style="font-size:.85rem;color:var(--ink2)">Recorrido:</span>' +
+      '<button class="btn" type="button" onclick="descargarEspRecorrido(' + Number(s.folio) + ',\'csv\')">CSV</button>' +
+      '<button class="btn" type="button" onclick="descargarEspRecorrido(' + Number(s.folio) + ',\'kml\')">KML</button>' +
+      (s.link_ruta ? '<a class="btn" style="font-size:12px;padding:5px 12px;text-decoration:none" href="' + esc(s.link_ruta) + '" target="_blank" rel="noopener">Ruta del cliente</a>' : "") +
+      "</div>";
+    html += "</section>";
+  });
+  box.innerHTML = html;
+}
+function descargarEspRecorrido(folio, formato){
+  if(!state.esp){ alert("Los especiales aún no cargan."); return; }
+  var s = state.esp.servicios.filter(function(x){ return String(x.folio) === String(folio); })[0];
+  if(!s){ alert("No se encontró el servicio."); return; }
+  var TIPOS = ["INICIO", "GPS", "EN_PUNTO", "PARADA", "TERMINO"];
+  var evs = espEventosDe(s).filter(function(e){ return e.lat != null && e.lng != null && TIPOS.indexOf(e.tipo_evento) >= 0; });
+  var desc = "Folio " + s.folio + " · " + (s.cliente || "") + " · " + (s.operador || "");
+  var puntos = evs.map(function(e){
+    return { name: e.tipo_evento + (e.parada ? " " + e.parada : "") + " " + horaDe(e.created_at) + " h", desc: desc, lat: Number(e.lat), lng: Number(e.lng) };
+  });
+  var linea = evs.map(function(e){ return [Number(e.lat), Number(e.lng)]; });
+  if(String(s.modo || "").toLowerCase() === "itinerario"){
+    var paradas = state.esp.paradas.filter(function(p){ return String(p.folio) === String(s.folio) && p.lat != null && p.lng != null; })
+      .sort(function(a, b){ return (a.orden || 0) - (b.orden || 0); });
+    paradas.forEach(function(p){
+      puntos.push({ name: "Parada: " + p.nombre + (p.hora_programada ? " " + p.hora_programada + " h" : ""), desc: "Parada programada · " + desc, lat: Number(p.lat), lng: Number(p.lng) });
+    });
+    if(linea.length < 2) linea = paradas.map(function(p){ return [Number(p.lat), Number(p.lng)]; });
+  }
+  descargarPuntos(puntos, linea, "recorrido-" + s.folio + "-" + (s.fecha || state.fecha), formato);
 }
 
 /* ===== Histórico del tablero (cualquier día, solo lectura) ===== */
@@ -1356,7 +1656,7 @@ function loadCierres(){
       var ini = inicios[(e.turno || "") + "|" + rec + "|" + (mu2 ? mu2[1] : "")];
       var dur = ini ? fmtDur(new Date(e.created_at) - new Date(ini.created_at)) : "—";
       var horas = (ini ? horaDe(ini.created_at) + " → " : "") + horaDe(e.created_at) + " h";
-      return '<tr><td>'+esc(fechaLinda(e.fecha||""))+'</td><td>'+esc(e.turno||"—")+'</td><td>'+rec+'</td><td>'+(e.km!=null?Number(e.km).toFixed(1)+" km":"—")+'</td><td>'+dur+'</td><td>'+esc(horas)+'</td><td><button class="btn" type="button" onclick="verRecorrido('+e.id+')">Ver recorrido</button></td></tr>';
+      return '<tr><td>'+esc(fechaLinda(e.fecha||""))+'</td><td>'+esc(e.turno||"—")+'</td><td>'+rec+'</td><td>'+(e.km!=null?Number(e.km).toFixed(1)+" km":"—")+'</td><td>'+dur+'</td><td>'+esc(horas)+'</td><td><button class="btn" type="button" onclick="verRecorrido('+e.id+')">Ver recorrido</button> <button class="btn" type="button" style="font-size:12px;padding:4px 10px" title="Descargar recorrido en CSV" onclick="descargarViajeFila('+e.id+',\'csv\')">CSV</button> <button class="btn" type="button" style="font-size:12px;padding:4px 10px" title="Descargar recorrido en KML" onclick="descargarViajeFila('+e.id+',\'kml\')">KML</button> <button class="btn" type="button" style="font-size:12px;padding:4px 10px" title="Descargar recorrido en KMZ" onclick="descargarViajeFila('+e.id+',\'kmz\')">KMZ</button></td></tr>';
     }).join("");
   }).catch(function(){
     $("bitBody").innerHTML = '<tr><td colspan="7">No se pudieron leer las bitácoras de la base en este momento. Se reintenta con la actualización automática de 30 s.</td></tr>';
@@ -1874,6 +2174,13 @@ function subscribeRealtime(){
         loadCierres(); loadHistInc();
       })
       .subscribe();
+    try{
+      client.channel("monitor-eventos-esp")
+        .on("postgres_changes", { event:"INSERT", schema:"public", table:"eventos_especiales" }, function(payload){
+          if(payload && payload.new && payload.new.fecha===state.fecha){ loadEspeciales(); }
+        })
+        .subscribe();
+    }catch(e2){ /* la tabla de especiales puede no existir aún; el refresco de 30 s cubre */ }
   }catch(e){ /* el refresco de 30 s cubre el tablero */ }
 }
 
