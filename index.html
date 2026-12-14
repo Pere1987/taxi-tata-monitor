@@ -267,7 +267,7 @@
   <div class="grid" id="board"></div>
 
   <h2 class="sec">Especiales del día</h2>
-  <p class="sec-note">Servicios especiales de la fecha seleccionada, reportados por los operadores desde su app «Punto a Punto Especiales»: estado en vivo, horas programadas contra reales y el recorrido descargable en CSV o KML para subirlo a Google My Maps.</p>
+  <p class="sec-note">Servicios especiales de la fecha seleccionada, reportados por los operadores desde su app «Punto a Punto Especiales»: estado en vivo, horas programadas contra reales y el recorrido descargable en CSV o KML para subirlo a Google My Maps. En los servicios de itinerario (ruta casa a casa, app v37) también se puede descargar la «Versión cliente»: el recorrido recortado de la empresa al último usuario, sin los tramos privados del operador (casa → empresa y último usuario → casa).</p>
   <div class="grid" id="espList"></div>
 
 
@@ -484,7 +484,7 @@
   </div>
 
   <footer>
-    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos.
+    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos. · Monitor v44
   </footer>
 </div>
 
@@ -1301,9 +1301,10 @@ function espInfoDe(s){
   var term = ini ? primero("TERMINO", iniT) : null;
   var termT = term ? new Date(term.created_at).getTime() : null;
   var punto = ini ? primero("EN_PUNTO", iniT, termT) : null;
-  var estado = !ini ? "Sin iniciar" : (term ? "Terminado" : (punto ? "En el punto" : "En curso"));
+  var finU = ini ? primero("FIN_USUARIOS", iniT, termT) : null;
+  var estado = !ini ? "Sin iniciar" : (term ? "Terminado" : (finU ? "Regreso a casa" : (punto ? "En el punto" : "En curso")));
   var conGPS = evs.filter(function(e){ return e.lat != null && e.lng != null; });
-  return { ini: ini, punto: punto, term: term, estado: estado,
+  return { ini: ini, punto: punto, finU: finU, term: term, estado: estado,
            activo: !!ini && !term,
            ultimoGPS: conGPS.length ? conGPS[conGPS.length - 1] : null };
 }
@@ -1331,7 +1332,7 @@ function renderEspeciales(){
   var html = "";
   state.esp.servicios.forEach(function(s){
     var info = espInfoDe(s);
-    var chipCls = info.estado === "Terminado" ? "chip ok" : (info.estado === "En el punto" ? "chip warn" : (info.estado === "En curso" ? "chip esp" : "chip"));
+    var chipCls = info.estado === "Terminado" ? "chip ok" : ((info.estado === "En el punto" || info.estado === "Regreso a casa") ? "chip warn" : (info.estado === "En curso" ? "chip esp" : "chip"));
     var chips = '<span class="' + chipCls + '">' + info.estado + "</span>";
     if(String(s.modo || "").toLowerCase() === "itinerario") chips += '<span class="chip">Itinerario</span>';
     if(s.tipo_unidad) chips += '<span class="chip">' + esc(s.tipo_unidad) + "</span>";
@@ -1340,7 +1341,7 @@ function renderEspeciales(){
       "Operador: <b>" + esc(s.operador || "—") + "</b> · ECO " + esc(s.eco || "—") + " · " + esc(s.placas || "") +
       (s.coordinador ? " · Coord.: " + esc(s.coordinador) : "") + "</div>";
     html += '<div class="esp-horas"><span>Programado: inicio <b>' + esc(s.hora_inicio || "—") + " h</b> · regreso <b>" + esc(s.hora_regreso || "—") + " h</b></span>" +
-      "<span>Real: inicio <b>" + (info.ini ? horaDe(info.ini.created_at) + " h" : "—") + "</b> · en el punto <b>" + (info.punto ? horaDe(info.punto.created_at) + " h" : "—") + "</b> · término <b>" + (info.term ? horaDe(info.term.created_at) + " h" : "—") + "</b></span></div>";
+      "<span>Real: inicio <b>" + (info.ini ? horaDe(info.ini.created_at) + " h" : "—") + "</b> · en el punto <b>" + (info.punto ? horaDe(info.punto.created_at) + " h" : "—") + "</b> · último usuario <b>" + (info.finU ? horaDe(info.finU.created_at) + " h" : "—") + "</b> · término <b>" + (info.term ? horaDe(info.term.created_at) + " h" : "—") + "</b></span></div>";
     if(String(s.modo || "").toLowerCase() === "itinerario"){
       var paradas = state.esp.paradas.filter(function(p){ return String(p.folio) === String(s.folio); })
         .sort(function(a, b){ return (a.orden || 0) - (b.orden || 0); });
@@ -1356,9 +1357,14 @@ function renderEspeciales(){
       });
       if(!paradas.length) html += '<div class="esp-ruta">Este servicio es de itinerario pero aún no tiene paradas cargadas.</div>';
     }
-    html += '<div class="esp-dl"><span style="font-size:.85rem;color:var(--ink2)">Recorrido:</span>' +
+    html += '<div class="esp-dl"><span style="font-size:.85rem;color:var(--ink2)">Recorrido completo:</span>' +
       '<button class="btn" type="button" onclick="descargarEspRecorrido(' + Number(s.folio) + ',\'csv\')">CSV</button>' +
       '<button class="btn" type="button" onclick="descargarEspRecorrido(' + Number(s.folio) + ',\'kml\')">KML</button>' +
+      (String(s.modo || "").toLowerCase() === "itinerario"
+        ? '<span style="font-size:.85rem;color:var(--ink2)">Versión cliente (empresa → último usuario):</span>' +
+          '<button class="btn" type="button" onclick="descargarEspRecorridoCliente(' + Number(s.folio) + ',\'csv\')">CSV</button>' +
+          '<button class="btn" type="button" onclick="descargarEspRecorridoCliente(' + Number(s.folio) + ',\'kml\')">KML</button>'
+        : "") +
       (s.link_ruta ? '<a class="btn" style="font-size:12px;padding:5px 12px;text-decoration:none" href="' + esc(s.link_ruta) + '" target="_blank" rel="noopener">Ruta del cliente</a>' : "") +
       "</div>";
     html += "</section>";
@@ -1369,7 +1375,7 @@ function descargarEspRecorrido(folio, formato){
   if(!state.esp){ alert("Los especiales aún no cargan."); return; }
   var s = state.esp.servicios.filter(function(x){ return String(x.folio) === String(folio); })[0];
   if(!s){ alert("No se encontró el servicio."); return; }
-  var TIPOS = ["INICIO", "GPS", "EN_PUNTO", "PARADA", "TERMINO"];
+  var TIPOS = ["INICIO", "GPS", "EN_PUNTO", "PARADA", "FIN_USUARIOS", "TERMINO"];
   var evs = espEventosDe(s).filter(function(e){ return e.lat != null && e.lng != null && TIPOS.indexOf(e.tipo_evento) >= 0; });
   var desc = "Folio " + s.folio + " · " + (s.cliente || "") + " · " + (s.operador || "");
   var puntos = evs.map(function(e){
@@ -1385,6 +1391,43 @@ function descargarEspRecorrido(folio, formato){
     if(linea.length < 2) linea = paradas.map(function(p){ return [Number(p.lat), Number(p.lng)]; });
   }
   descargarPuntos(puntos, linea, "recorrido-" + s.folio + "-" + (s.fecha || state.fecha), formato);
+}
+
+/* ===== Versión cliente del recorrido de especiales (v44) =====
+   Para servicios de itinerario (flujo casa a casa de la app v37):
+   recorta el trazo desde la primera PARADA (la empresa/origen, arranque
+   visible para el cliente) hasta el evento FIN_USUARIOS (último usuario
+   bajó). Excluye los tramos privados casa → empresa y último usuario →
+   casa, y nunca incluye el TERMINO (que se marca en casa del operador).
+   La descarga normal (descargarEspRecorrido) conserva TODO el recorrido
+   para el coordinador. Si aún no existe FIN_USUARIOS (servicio en curso
+   o de la app anterior), el corte termina en la última PARADA. */
+function descargarEspRecorridoCliente(folio, formato){
+  if(!state.esp){ alert("Los especiales aún no cargan."); return; }
+  var s = state.esp.servicios.filter(function(x){ return String(x.folio) === String(folio); })[0];
+  if(!s){ alert("No se encontró el servicio."); return; }
+  var todos = espEventosDe(s).slice().sort(function(a, b){ return new Date(a.created_at) - new Date(b.created_at); });
+  var iParada = -1, iFin = -1, iUltParada = -1;
+  todos.forEach(function(e, i){
+    if(e.tipo_evento === "PARADA"){ if(iParada < 0) iParada = i; iUltParada = i; }
+    if(e.tipo_evento === "FIN_USUARIOS" && iFin < 0) iFin = i;
+  });
+  if(iParada < 0){ alert("Este servicio aún no registra la llegada a la empresa (primera parada); todavía no hay versión para el cliente."); return; }
+  if(iFin < iParada) iFin = iUltParada; /* sin FIN_USUARIOS válido: se corta en la última parada */
+  var TIPOS = ["GPS", "EN_PUNTO", "PARADA", "FIN_USUARIOS"];
+  var evs = todos.slice(iParada, iFin + 1).filter(function(e){ return e.lat != null && e.lng != null && TIPOS.indexOf(e.tipo_evento) >= 0; });
+  var desc = "Versión cliente · Folio " + s.folio + " · " + (s.cliente || "") + " · " + (s.operador || "");
+  var puntos = evs.map(function(e){
+    return { name: e.tipo_evento + (e.parada ? " " + e.parada : "") + " " + horaDe(e.created_at) + " h", desc: desc, lat: Number(e.lat), lng: Number(e.lng) };
+  });
+  var linea = evs.map(function(e){ return [Number(e.lat), Number(e.lng)]; });
+  var paradas = state.esp.paradas.filter(function(p){ return String(p.folio) === String(s.folio) && p.lat != null && p.lng != null; })
+    .sort(function(a, b){ return (a.orden || 0) - (b.orden || 0); });
+  paradas.forEach(function(p){
+    puntos.push({ name: "Parada: " + p.nombre + (p.hora_programada ? " " + p.hora_programada + " h" : ""), desc: "Parada programada · " + desc, lat: Number(p.lat), lng: Number(p.lng) });
+  });
+  if(linea.length < 2) linea = paradas.map(function(p){ return [Number(p.lat), Number(p.lng)]; });
+  descargarPuntos(puntos, linea, "recorrido-cliente-" + s.folio + "-" + (s.fecha || state.fecha), formato);
 }
 
 /* ===== Histórico del tablero (cualquier día, solo lectura) ===== */
