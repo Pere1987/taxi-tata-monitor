@@ -335,6 +335,14 @@
   <h2 class="sec">Cargar programación</h2>
   <p class="sec-note">Pega filas CSV con encabezado y pulsa cargar: quedan guardadas en la base central, y la app del taxista y este monitor leen de ahí mismo.</p>
   <div class="panel">
+    <div class="btnrow" style="align-items:center;margin-top:0">
+      <label for="cargaCliente"><b>Cliente de esta carga:</b></label>
+      <select id="cargaCliente" aria-label="Cliente de la carga">
+        <option value="TCS TATA" selected>TCS TATA</option>
+        <option value="TASKUS">TASKUS</option>
+      </select>
+    </div>
+    <p class="sample">Con <b>TASKUS</b> se usa la misma plantilla (turnos de salida como <code>00:00</code> y <code>02:00</code>) y la carga se guarda como servicios especiales con itinerario: se agrupa por fecha y turno (folio 9001 al turno más temprano del día, 9002 al siguiente) y las paradas quedan con el orden, los usuarios y los horarios <b>exactos</b> del archivo.</p>
     <textarea id="csvText" spellcheck="false" placeholder="fecha,turno,tipo,orden,usuario,hora_programada,lat,lng&#10;2026-12-14,06:00-14:00,ENTRADA,1,Nombre del usuario,04:30,19.0000,-98.0000"></textarea>
     <div class="check">
       <label><input type="checkbox" id="csvReplace" checked /> Borrar primero las filas que ya existan de esas fechas y volverlas a cargar</label>
@@ -484,7 +492,7 @@
   </div>
 
   <footer>
-    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos. · Monitor v44
+    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos. · Monitor v45
   </footer>
 </div>
 
@@ -1938,6 +1946,89 @@ function ejecutarCarga(datos, errores, msg, btn, btnLabel){
     showMsg(msg, "La base no aceptó la carga: "+e.message+". Nada quedó guardado; revisa permisos de la tabla programacion e inténtalo de nuevo.", false);
   });
 }
+/* ================= Carga TASKUS (v45) =================
+   Misma plantilla (Fecha · Turno · Tipo · Orden · Usuario · Hora ·
+   Lat · Lng), pero con el cliente TASKUS la carga NO va a la tabla
+   programacion: se guarda como servicios especiales con itinerario.
+   Se agrupa por (fecha, turno): un renglón en servicios_especiales
+   por grupo (folio 9001 al turno más temprano del día, 9002 al
+   siguiente, 9003 si hubiera más) y las paradas en
+   paradas_especiales con el orden, el usuario y la hora EXACTOS del
+   archivo, para que la asignación sea la misma de la plantilla. */
+function esCargaTaskus(){
+  var sel = $("cargaCliente");
+  return !!(sel && sel.value === "TASKUS");
+}
+function errBaseEsp(e){
+  var m = String((e && e.message) || e || "");
+  return (e && e.status === 404) || m.indexOf("PGRST205") >= 0 ||
+    m.indexOf("does not exist") >= 0 || m.indexOf("Could not find the table") >= 0;
+}
+function ejecutarCargaTaskus(datos, errores, msg, btn, btnLabel){
+  var fechas = []; datos.forEach(function(d){ if(fechas.indexOf(d.fecha)<0) fechas.push(d.fecha); });
+  fechas.sort();
+  if(btn){ btn.disabled = true; btn.textContent = "Cargando…"; }
+  var grupos = {}, ordenGrupos = [];
+  datos.forEach(function(d){
+    var k = d.fecha + "|" + d.turno;
+    if(!grupos[k]){ grupos[k] = { fecha: d.fecha, turno: d.turno, tipo: d.tipo, filas: [] }; ordenGrupos.push(grupos[k]); }
+    grupos[k].filas.push(d);
+  });
+  ordenGrupos.sort(function(a,b){
+    if(a.fecha !== b.fecha) return a.fecha < b.fecha ? -1 : 1;
+    return (minsDe(a.turno) || 0) - (minsDe(b.turno) || 0);
+  });
+  var folioPorDia = {}, servicios = [], paradas = [];
+  ordenGrupos.forEach(function(g){
+    folioPorDia[g.fecha] = (folioPorDia[g.fecha] || 9000) + 1;
+    var folio = folioPorDia[g.fecha];
+    servicios.push({ fecha: g.fecha, folio: folio, cliente: "TASKUS",
+      origen: "TASKUS VIBRANT TOWN", destino: "DOMICILIOS",
+      hora_inicio: g.turno, hora_regreso: null, tiempo: "MISMO DIA",
+      tipo_serv: g.tipo, modo: "itinerario",
+      operador: "Rafael Jiménez Meneses", placas: "89RF8C" });
+    g.filas.slice().sort(function(a,b){ return a.orden - b.orden; }).forEach(function(d){
+      paradas.push({ fecha: d.fecha, folio: folio, orden: d.orden, nombre: d.usuario,
+        hora_programada: d.hora_programada, lat: d.lat, lng: d.lng });
+    });
+  });
+  var cadena = Promise.resolve();
+  if($("csvReplace").checked){
+    cadena = fechas.reduce(function(p, f){
+      return p.then(function(){
+        return supaFetch("servicios_especiales?select=folio&fecha=eq."+f+"&cliente=eq.TASKUS").then(function(rows){
+          var folios = []; (rows || []).forEach(function(r){ if(folios.indexOf(r.folio)<0) folios.push(r.folio); });
+          var c = Promise.resolve();
+          folios.forEach(function(fo){
+            c = c.then(function(){
+              return supaFetch("paradas_especiales?fecha=eq."+f+"&folio=eq."+fo, { method:"DELETE", headers:{ "Prefer":"return=minimal" } });
+            });
+          });
+          return c;
+        }).then(function(){
+          return supaFetch("servicios_especiales?fecha=eq."+f+"&cliente=eq.TASKUS", { method:"DELETE", headers:{ "Prefer":"return=minimal" } });
+        });
+      });
+    }, Promise.resolve());
+  }
+  cadena.then(function(){
+    return supaFetch("servicios_especiales", { method:"POST", headers:{ "Prefer":"return=minimal" }, body: JSON.stringify(servicios) });
+  }).then(function(){
+    return supaFetch("paradas_especiales", { method:"POST", headers:{ "Prefer":"return=minimal" }, body: JSON.stringify(paradas) });
+  }).then(function(){
+    if(btn){ btn.disabled = false; btn.textContent = btnLabel; }
+    showMsg(msg, "Listo: "+servicios.length+" servicio(s) y "+paradas.length+" parada(s) de TASKUS cargados para "+fechas.length+" día(s): "+fechas.join(", ")+
+      (errores.length ? ". Se saltaron "+errores.length+" fila(s) con error: "+errores.join(", ")+"." : "."), true);
+    if(fechas.indexOf(state.fecha)>=0) loadDay();
+  }).catch(function(e){
+    if(btn){ btn.disabled = false; btn.textContent = btnLabel; }
+    if(errBaseEsp(e)){
+      showMsg(msg, "Aún no está activa la base de especiales: faltan las tablas de especiales en Supabase y la carga de TASKUS no se pudo guardar. Avísale a Hector para que corra el schema.sql y vuelve a intentarlo.", false);
+    } else {
+      showMsg(msg, "La base no aceptó la carga de TASKUS: "+e.message+". Nada debió quedar guardado; revisa la conexión e inténtalo de nuevo.", false);
+    }
+  });
+}
 function cargarCSV(){
   var msg = $("csvMsg");
   var raw = $("csvText").value.trim();
@@ -1949,21 +2040,25 @@ function cargarCSV(){
   var idx = {}; ["fecha","turno","tipo","orden","usuario","hora_programada","lat","lng"].forEach(function(k){ idx[k]=head.indexOf(k); });
   var faltan = Object.keys(idx).filter(function(k){ return idx[k]<0; });
   if(faltan.length){ showMsg(msg, "Faltan columnas en el encabezado: "+faltan.join(", "), false); return; }
+  var taskus = esCargaTaskus();
   var datos = [], errores = [];
   for(var i=1;i<rows.length;i++){
     var r = rows[i], g = function(k){ return (r[idx[k]]||"").trim(); };
     var rec = { fecha: g("fecha"), turno: g("turno").replace(/\s+/g,""), tipo: g("tipo").toUpperCase(),
       orden: parseInt(g("orden"),10), usuario: g("usuario"), hora_programada: g("hora_programada"),
       lat: parseFloat(g("lat")), lng: parseFloat(g("lng")) };
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(rec.fecha) || TURNOS.indexOf(rec.turno)<0 || ["ENTRADA","SALIDA"].indexOf(rec.tipo)<0 ||
+    var turnoOk = taskus ? /^\d{1,2}:\d{2}$/.test(rec.turno) : TURNOS.indexOf(rec.turno)>=0;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(rec.fecha) || !turnoOk || ["ENTRADA","SALIDA"].indexOf(rec.tipo)<0 ||
        isNaN(rec.orden) || !rec.usuario || !/^\d{1,2}:\d{2}$/.test(rec.hora_programada) || isNaN(rec.lat) || isNaN(rec.lng)){
       errores.push("Fila "+(i+1)); continue;
     }
     rec.hora_programada = pad(parseInt(rec.hora_programada.split(":")[0],10))+":"+rec.hora_programada.split(":")[1];
+    if(taskus){ var tp = rec.turno.split(":"); rec.turno = pad(parseInt(tp[0],10))+":"+tp[1]; }
     datos.push(rec);
   }
   if(!datos.length){ showMsg(msg, "Ninguna fila válida. Revisa el formato"+(errores.length?" (errores en: "+errores.join(", ")+")":"")+".", false); return; }
-  ejecutarCarga(datos, errores, msg, $("csvBtn"), "Cargar a la base");
+  if(taskus) ejecutarCargaTaskus(datos, errores, msg, $("csvBtn"), "Cargar a la base");
+  else ejecutarCarga(datos, errores, msg, $("csvBtn"), "Cargar a la base");
 }
 
 /* ================= Roster oficial TCS (teléfonos y domicilios) ================= */
@@ -2258,20 +2353,27 @@ function cargarExcel(){
         usuario: col("usuario"), hora: col("hora","hora_programada"), lat: col("lat"), lng: col("lng") };
       var faltan = Object.keys(idx).filter(function(k){ return idx[k]<0; });
       if(faltan.length) throw new Error("faltan columnas en el encabezado: "+faltan.join(", "));
+      var taskus = esCargaTaskus();
       var datos = [], errores = [];
       for(var i=1;i<aoa.length;i++){
         var r = aoa[i];
         var vacia = r.every(function(c){ return c==="" || c==null; });
         if(vacia) continue;
         function g(k){ var v = r[idx[k]]; return v==null ? "" : v; }
-        var rec = { fecha: fechaDeExcel(g("fecha")), turno: String(g("turno")).replace(/\s+/g,""),
+        /* En la plantilla de TASKUS el turno es una hora sola (00:00,
+           02:00) y Excel lo trae como fracción del día: se convierte
+           con horaDeExcel. En la de TCS TATA el turno es texto
+           («06:00-14:00») y se respeta tal cual. */
+        var rec = { fecha: fechaDeExcel(g("fecha")), turno: taskus ? horaDeExcel(g("turno")) : String(g("turno")).replace(/\s+/g,""),
           tipo: String(g("tipo")).trim().toUpperCase(), orden: parseInt(g("orden"),10),
           usuario: String(g("usuario")).trim(), hora_programada: horaDeExcel(g("hora")),
           lat: parseFloat(g("lat")), lng: parseFloat(g("lng")) };
-        if(!/^\d{4}-\d{2}-\d{2}$/.test(rec.fecha) || TURNOS.indexOf(rec.turno)<0 || ["ENTRADA","SALIDA"].indexOf(rec.tipo)<0 ||
+        var turnoOk = taskus ? /^\d{1,2}:\d{2}$/.test(rec.turno) : TURNOS.indexOf(rec.turno)>=0;
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(rec.fecha) || !turnoOk || ["ENTRADA","SALIDA"].indexOf(rec.tipo)<0 ||
            isNaN(rec.orden) || !rec.usuario || !/^\d{1,2}:\d{2}$/.test(rec.hora_programada) || isNaN(rec.lat) || isNaN(rec.lng)){
           errores.push("Fila "+(i+1)); continue;
         }
+        if(taskus){ var tp = rec.turno.split(":"); rec.turno = pad(parseInt(tp[0],10))+":"+tp[1]; }
         datos.push(rec);
       }
       if(!datos.length){
@@ -2279,7 +2381,8 @@ function cargarExcel(){
         showMsg(msg, "Ninguna fila válida en el Excel. Revisa el formato"+(errores.length?" (errores en: "+errores.join(", ")+")":"")+".", false);
         return;
       }
-      ejecutarCarga(datos, errores, msg, btn, "Cargar Excel a la base");
+      if(taskus) ejecutarCargaTaskus(datos, errores, msg, btn, "Cargar Excel a la base");
+      else ejecutarCarga(datos, errores, msg, btn, "Cargar Excel a la base");
     }catch(e){
       listo();
       showMsg(msg, "No se pudo procesar el Excel: "+e.message, false);
