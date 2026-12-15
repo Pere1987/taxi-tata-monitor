@@ -358,6 +358,13 @@
       <button class="btn" id="xlsxPlantilla">Descargar plantilla Excel</button>
     </div>
     <p class="sample">Formato: <code>turno</code> como <code>06:00-14:00</code>, <code>14:00-22:00</code> o <code>22:00-06:00</code> · <code>tipo</code>: <code>ENTRADA</code> o <code>SALIDA</code> · <code>hora_programada</code> en 24 h (<code>04:30</code>). Si un nombre lleva coma, enciérralo entre comillas.</p>
+        <div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px">
+      <p class="sample" style="margin-top:0"><b>Borrar la programación de un día</b> (sin recargar nada): usa el cliente elegido arriba y la fecha que pongas aquí. Borra solo ese día; los eventos ya registrados no se tocan.</p>
+      <div class="btnrow" style="align-items:center">
+        <input type="date" id="borrarFecha" aria-label="Fecha a borrar" />
+        <button class="btn" id="borrarBtn" style="background:#b3261e;color:#fff;border-color:#b3261e">Borrar programación de ese día</button>
+      </div>
+    </div>
     <div class="msg" id="csvMsg"></div>
   </div>
 
@@ -2029,6 +2036,55 @@ function ejecutarCargaTaskus(datos, errores, msg, btn, btnLabel){
     }
   });
 }
+function borrarProgramacion(){
+  var msg = $("csvMsg");
+  var fecha = ($("borrarFecha").value || "").trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)){ showMsg(msg, "Elige la fecha que quieres borrar.", false); return; }
+  var taskus = esCargaTaskus();
+  var cliente = taskus ? "TASKUS" : "TCS TATA";
+  var btn = $("borrarBtn"); btn.disabled = true; btn.textContent = "Revisando…";
+  function listo(){ btn.disabled = false; btn.textContent = "Borrar programación de ese día"; }
+  var conteo;
+  if(taskus){
+    conteo = supaFetch("servicios_especiales?select=folio&fecha=eq."+fecha+"&cliente=eq.TASKUS").then(function(rows){
+      var folios = []; (rows || []).forEach(function(r){ if(folios.indexOf(r.folio)<0) folios.push(r.folio); });
+      return { folios: folios, n: folios.length, detalle: folios.length ? " (folios "+folios.join(", ")+")" : "" };
+    });
+  } else {
+    conteo = supaFetch("programacion?select=id&fecha=eq."+fecha).then(function(rows){
+      return { folios: [], n: (rows || []).length, detalle: "" };
+    });
+  }
+  conteo.then(function(c){
+    if(!c.n){ listo(); showMsg(msg, "No hay programación de "+cliente+" en la fecha "+fecha+": nada que borrar.", false); return; }
+    var unidad = taskus ? "servicio(s)" : "fila(s)";
+    if(!window.confirm("Se borrarán "+c.n+" "+unidad+" de "+cliente+" del día "+fecha+c.detalle+". Esto NO se puede deshacer. ¿Continuar?")){ listo(); return; }
+    btn.textContent = "Borrando…";
+    var cadena;
+    if(taskus){
+      cadena = c.folios.reduce(function(p, fo){
+        return p.then(function(){
+          return supaFetch("paradas_especiales?fecha=eq."+fecha+"&folio=eq."+fo, { method:"DELETE", headers:{ "Prefer":"return=minimal" } });
+        });
+      }, Promise.resolve()).then(function(){
+        return supaFetch("servicios_especiales?fecha=eq."+fecha+"&cliente=eq.TASKUS", { method:"DELETE", headers:{ "Prefer":"return=minimal" } });
+      });
+    } else {
+      cadena = supaFetch("programacion?fecha=eq."+fecha, { method:"DELETE", headers:{ "Prefer":"return=minimal" } });
+    }
+    return cadena.then(function(){
+      listo();
+      showMsg(msg, "Listo: se borró la programación de "+cliente+" del día "+fecha+" ("+c.n+" "+unidad+"). Ya puedes cargar la nueva.", true);
+      if(state.fecha === fecha) loadDay();
+    });
+  }).catch(function(e){
+    listo();
+    if(errBaseEsp(e)){ showMsg(msg, "La base de especiales no está activa: no se pudo borrar. Avísale a Hector.", false); }
+    else showMsg(msg, "No se pudo borrar: "+e.message, false);
+  });
+}
+$("borrarBtn").addEventListener("click", borrarProgramacion);
+if(state && state.fecha) $("borrarFecha").value = state.fecha;
 function cargarCSV(){
   var msg = $("csvMsg");
   var raw = $("csvText").value.trim();
