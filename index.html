@@ -499,7 +499,7 @@
   </div>
 
   <footer>
-    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos. · Monitor v45
+    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos. · Monitor v47
   </footer>
 </div>
 
@@ -779,7 +779,7 @@ function initMap(){
 }
 function renderMapStatus(){
   var box = $("mapStatus"); if(!box) return;
-  box.innerHTML = UNIDADES.map(function(u){
+  var html = UNIDADES.map(function(u){
     var ev = state.posiciones ? state.posiciones[u.id] : null;
     var s = ev
       ? esc(ev.tipo_evento || "GPS")+' · '+esc(horaDe(ev.created_at))+' h · '+esc(haceTexto(ev.created_at))+' · '+Number(ev.lat).toFixed(5)+', '+Number(ev.lng).toFixed(5)
@@ -788,6 +788,54 @@ function renderMapStatus(){
       '<span class="who"><span class="t">'+esc(u.tipo)+' '+esc(u.placas)+'</span><br><span class="t" style="font-size:.95rem">'+esc(u.apellido||'')+'</span><br><span class="s">'+s+'</span></span>'+
       (ev ? '<a href="'+esc(mapsLink(ev.lat, ev.lng))+'" target="_blank" rel="noopener">Ver en Maps</a>' : '')+
       (recorridoAbierto(u.id) && !window.MONITOREO ? '<button class="btn" type="button" style="margin-left:8px" onclick="cerrarRecorridoUnidad(\''+u.id+'\')">Cerrar recorrido</button>' : '')+
+      '</div>';
+  }).join("");
+  html += espCardsHtml();
+  box.innerHTML = html;
+}
+/* v47: tarjetas de las unidades de servicios especiales de HOY en el panel
+   de unidades. Una tarjeta por placas (si la unidad trae dos folios hoy, se
+   listan ambos), sin duplicar las unidades Tata. El estado de conexión sale
+   de eventos_especiales: con eventos hoy (GPS, INICIO, etc.) se muestra en
+   servicio con la hora del último reporte; sin eventos, «Sin conexión». */
+function espCardsHtml(){
+  if(!state.esp || !state.esp.ok) return "";
+  if(state.fecha !== todayISO()) return ""; /* solo los especiales de hoy */
+  var tataPlacas = {};
+  UNIDADES.forEach(function(u){ tataPlacas[String(u.placas || "").toUpperCase().replace(/[^A-Z0-9]/g, "")] = true; });
+  var porPlacas = {}, orden = [];
+  state.esp.servicios.forEach(function(s){
+    var p = String(s.placas || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if(!p || tataPlacas[p]) return;
+    if(!porPlacas[p]){ porPlacas[p] = []; orden.push(p); }
+    porPlacas[p].push(s);
+  });
+  return orden.map(function(p){
+    var lista = porPlacas[p];
+    var s0 = lista[0];
+    var ultEv = null, gpsEv = null, estado = "";
+    lista.forEach(function(s){
+      var evs = espEventosDe(s);
+      if(evs.length){
+        var u = evs[evs.length - 1];
+        if(!ultEv || new Date(u.created_at) > new Date(ultEv.created_at)) ultEv = u;
+      }
+      var info = espInfoDe(s);
+      if(info.ultimoGPS && (!gpsEv || new Date(info.ultimoGPS.created_at) > new Date(gpsEv.created_at))) gpsEv = info.ultimoGPS;
+      if(info.estado && info.estado !== "Sin iniciar") estado = info.estado;
+    });
+    var txt;
+    if(ultEv){
+      txt = (estado === "Terminado" ? "Terminado" : ("En servicio" + (estado ? " · " + estado : ""))) +
+        " · último reporte " + esc(ultEv.tipo_evento || "GPS") + " · " + esc(horaDe(ultEv.created_at)) + " h · " + esc(haceTexto(ultEv.created_at));
+    } else {
+      txt = "Sin conexión — la unidad se muestra en el mapa solo mientras el conductor tenga un recorrido abierto en su app.";
+    }
+    return '<div class="unitrow"><span class="swatch" style="border:3px solid #FFD600;box-shadow:0 0 0 3px rgba(0,89,143,.35)"></span>' +
+      '<span class="who"><span class="t">Especial ' + esc(s0.placas || "") + '</span><br>' +
+      '<span class="t" style="font-size:.95rem">' + esc(s0.operador || "—") + '</span><br>' +
+      '<span class="s">Folio ' + lista.map(function(s){ return esc(s.folio); }).join(", ") + (s0.cliente ? " · " + esc(s0.cliente) : "") + " · " + txt + '</span></span>' +
+      (gpsEv ? '<a href="' + esc(mapsLink(gpsEv.lat, gpsEv.lng)) + '" target="_blank" rel="noopener">Ver en Maps</a>' : '') +
       '</div>';
   }).join("");
 }
@@ -831,6 +879,7 @@ function renderMap(){
     var key = "esp" + f;
     if(state.espMarkers[key]){
       state.espMarkers[key].setLatLng(ll);
+      state.espMarkers[key].setIcon(espMarkerIcon(s));
       state.espMarkers[key].setPopupContent(espPopupHtml(s, ev));
     } else {
       state.espMarkers[key] = L.marker(ll, { icon: espMarkerIcon(s) }).addTo(state.map).bindPopup(espPopupHtml(s, ev));
@@ -1324,9 +1373,11 @@ function espInfoDe(s){
            ultimoGPS: conGPS.length ? conGPS[conGPS.length - 1] : null };
 }
 function espMarkerIcon(s){
+  /* v47: la etiqueta del pin muestra placas + nombre del operador (antes
+     placas + folio); el folio sigue visible en el popup del pin. */
   return L.divIcon({
     className: "esp-wrap",
-    html: '<div class="esp-marker"><div class="esp-pin">E</div><div class="esp-label">' + esc(s.placas || "ESP") + '<div class="unit-ap">Folio ' + esc(s.folio) + "</div></div></div>",
+    html: '<div class="esp-marker"><div class="esp-pin">E</div><div class="esp-label">' + esc(s.placas || "ESP") + '<div class="unit-ap">' + esc(s.operador || ("Folio " + s.folio)) + "</div></div></div>",
     iconSize: [66, 68], iconAnchor: [23, 54], popupAnchor: [12, -50]
   });
 }
