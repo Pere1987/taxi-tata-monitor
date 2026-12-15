@@ -500,7 +500,7 @@
   </div>
 
   <footer>
-    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos. · Monitor v50
+    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos. · Monitor v51
   </footer>
 </div>
 
@@ -1239,6 +1239,22 @@ function cerrarRecorridoUnidad(unitId){
     .then(function(){ alert("Recorrido cerrado: " + u.tipo + " " + u.placas + " · " + ab.tipo + " " + ab.turno); loadDay(); loadCierres(); })
     .catch(function(){ alert("No se pudo cerrar el recorrido (revisa la conexión e inténtalo de nuevo)."); });
 }
+/* v51: «Limpiar viaje» por folio, desde la tarjeta del servicio en
+   «Especiales del día»: registra el TERMINO de ese folio en la base. */
+function limpiarViajeFolio(folio){
+  var s = (state.esp && state.esp.servicios ? state.esp.servicios : []).filter(function(x){ return String(x.folio) === String(folio); })[0];
+  if(!s){ alert("No se encontró el servicio."); return; }
+  var info = espInfoDe(s);
+  if(!info.activo){ alert("Ese folio no tiene un viaje abierto."); return; }
+  if(!confirm("¿Limpiar el viaje del folio " + s.folio + " (" + (s.cliente || "") + ", " + (s.operador || "") + ")?\n\nSe cierra el servicio en la base con la hora actual, igual que si el operador lo terminara en su app.")) return;
+  var g = info.ultimoGPS;
+  var body = { fecha: s.fecha || state.fecha, folio: s.folio, placas: s.placas, tipo_evento: "TERMINO", parada: null,
+    lat: g ? Number(g.lat) : null, lng: g ? Number(g.lng) : null, km: (g && g.km != null) ? Number(g.km) : 0,
+    nota: "Término de servicio · " + (s.cliente || "") + " · folio " + s.folio + " · Unidad " + (s.placas || "") + " (" + (s.operador || "") + ") · limpiado desde el monitor" };
+  supaFetch("eventos_especiales", { method: "POST", headers: { "Content-Type": "application/json", "Prefer": "return=minimal" }, body: JSON.stringify(body) })
+    .then(function(){ alert("Viaje limpiado: folio " + s.folio + "."); loadEspeciales(); loadMapPositions(); })
+    .catch(function(){ alert("No se pudo limpiar el viaje (revisa la conexión e inténtalo de nuevo)."); });
+}
 /* v50: «Limpiar viaje» de una unidad de especiales (p. ej. TaskUs): registra
    el TERMINO de cada folio abierto de la unidad, igual que si el operador
    lo terminara en su app, y la unidad sale del mapa y del panel. */
@@ -1680,6 +1696,7 @@ function renderEspeciales(){
           '<button class="btn" type="button" onclick="descargarEspRecorridoCliente(' + Number(s.folio) + ',\'kml\')">KML</button>'
         : "") +
       (s.link_ruta ? '<a class="btn" style="font-size:12px;padding:5px 12px;text-decoration:none" href="' + esc(s.link_ruta) + '" target="_blank" rel="noopener">Ruta del cliente</a>' : "") +
+      (info.activo && !window.MONITOREO ? '<button class="btn" type="button" style="background:#b3261e;color:#fff;border-color:#b3261e" onclick="limpiarViajeFolio(' + Number(s.folio) + ')">Limpiar viaje</button>' : "") +
       "</div>";
     html += "</section>";
   });
