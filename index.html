@@ -273,16 +273,6 @@
   <div class="grid" id="espList"></div>
 
 
-  <h2 class="sec">Descargar PDF</h2>
-  <p class="sec-note">El PDF sale de la programación guardada en la base: por día y turno, tablas de ENTRADA y SALIDA con usuario, horario y liga «Abrir en Maps» de cada parada.</p>
-  <div class="panel">
-    <div class="btnrow" style="margin-top:0">
-      <button class="btn primary" id="pdfSemana">PDF semanal completo</button>
-      <button class="btn" id="pdfDia">PDF del día seleccionado</button>
-    </div>
-    <div class="msg" id="pdfMsg"></div>
-  </div>
-
   <h2 class="sec">Rol por usuario</h2>
   <p class="sec-note">La semana completa de cada colaborador según la programación guardada en la base (semana del día seleccionado): entrada y salida por día y turno, con la liga de su parada y su teléfono. Desde aquí mismo le avisas su rol por WhatsApp.</p>
   <div class="panel">
@@ -358,6 +348,7 @@
       <input type="file" id="xlsxFile" accept=".xlsx,.xls" aria-label="Archivo Excel de programación" />
       <button class="btn primary" id="xlsxBtn">Cargar Excel a la base</button>
       <button class="btn" id="xlsxPlantilla">Descargar plantilla Excel</button>
+      <button class="btn" id="xlsxClear" type="button">✕ Quitar archivo</button>
     </div>
     <p class="sample">Formato: <code>turno</code> como <code>06:00-14:00</code>, <code>14:00-22:00</code> o <code>22:00-06:00</code> · <code>tipo</code>: <code>ENTRADA</code> o <code>SALIDA</code> · <code>hora_programada</code> en 24 h (<code>04:30</code>). Si un nombre lleva coma, enciérralo entre comillas.</p>
         <div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px">
@@ -366,6 +357,14 @@
         <input type="date" id="borrarFecha" aria-label="Fecha a borrar" />
         <button class="btn" id="borrarBtn" style="background:#b3261e;color:#fff;border-color:#b3261e">Borrar programación de ese día</button>
       </div>
+    </div>
+    <div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px">
+      <p class="sample" style="margin-top:0"><b>Descargar la programación en PDF</b> (formato de la Semana 49): sale de la programación guardada en la base, por día y turno, con usuario, horario y liga «Abrir en Maps» de cada parada. Usa el día seleccionado en el tablero.</p>
+      <div class="btnrow" style="align-items:center">
+        <button class="btn primary" id="pdfSemana" type="button">PDF semanal completo</button>
+        <button class="btn" id="pdfDia" type="button">PDF del día seleccionado</button>
+      </div>
+      <div class="msg" id="pdfMsg"></div>
     </div>
     <div class="msg" id="csvMsg"></div>
   </div>
@@ -501,7 +500,7 @@
   </div>
 
   <footer>
-    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos. · Monitor v49
+    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos. · Monitor v50
   </footer>
 </div>
 
@@ -864,10 +863,41 @@ function posicionesPorUnidad(candidatos){
   });
   return pos;
 }
+function distKmGPS(a, b){
+  var rad = Math.PI/180, dLat = (b.lat-a.lat)*rad, dLng = (b.lng-a.lng)*rad;
+  var h = Math.sin(dLat/2)*Math.sin(dLat/2) + Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin(dLng/2)*Math.sin(dLng/2);
+  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1-h));
+}
+/* v50: velocidad actual de cada unidad conectada, calculada entre sus dos
+   reportes GPS más recientes (km/h). null si el tramo no es confiable. */
+function velocidadesPorUnidad(candidatos){
+  var ordenados = (candidatos||[]).slice().sort(function(a,b){ return new Date(b.created_at) - new Date(a.created_at); });
+  var estado = {}, vel = {}, ultimo = {};
+  ordenados.forEach(function(e){
+    if(!e) return;
+    var u = unidadDeEvento(e);
+    if((e.tipo_evento==="INICIO" || e.tipo_evento==="CIERRE") && estado[u]===undefined) estado[u] = (e.tipo_evento==="INICIO");
+  });
+  ordenados.forEach(function(e){
+    if(!e || e.lat==null || e.lng==null) return;
+    var u = unidadDeEvento(e);
+    if(!estado[u]) return;
+    if(!ultimo[u]){ ultimo[u] = e; return; }
+    if(vel[u]===undefined){
+      var dt = (new Date(ultimo[u].created_at) - new Date(e.created_at)) / 3600000;
+      if(dt > 0.005 && dt <= 0.25){
+        var d = distKmGPS(e, ultimo[u]);
+        var v = d < 0.015 ? 0 : d / dt;
+        vel[u] = (v <= 170) ? Math.round(v) : null;
+      } else vel[u] = null;
+    }
+  });
+  return vel;
+}
 function loadMapPositions(){
   return supaFetch("eventos?select=*&lat=not.is.null&lng=not.is.null&order=created_at.desc&limit=600")
-    .then(function(rows){ state.posiciones = posicionesPorUnidad(rows||[]); renderMap(); })
-    .catch(function(){ state.posiciones = posicionesPorUnidad(state.eventos); renderMap(); });
+    .then(function(rows){ state.posiciones = posicionesPorUnidad(rows||[]); state.velocidades = velocidadesPorUnidad(rows||[]); renderMap(); })
+    .catch(function(){ state.posiciones = posicionesPorUnidad(state.eventos); state.velocidades = velocidadesPorUnidad(state.eventos||[]); renderMap(); });
 }
 var VAN_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#fff" d="M5.2 3.5h13.6c.7 0 1.2.5 1.2 1.2v10.6c0 .5-.2 1-.6 1.3v2.2c0 .7-.5 1.2-1.2 1.2h-.5c-.7 0-1.2-.5-1.2-1.2v-1.3H7.5v1.3c0 .7-.5 1.2-1.2 1.2h-.5c-.7 0-1.2-.5-1.2-1.2v-2.2c-.4-.3-.6-.8-.6-1.3V4.7c0-.7.5-1.2 1.2-1.2Zm1.3 2.2v4.6h11V5.7h-11ZM8.2 14.6a1.35 1.35 0 1 0 0-2.7 1.35 1.35 0 0 0 0 2.7Zm7.6 0a1.35 1.35 0 1 0 0-2.7 1.35 1.35 0 0 0 0 2.7Z"/></svg>';
 function markerIcon(u){
@@ -883,6 +913,8 @@ function popupHtml(u, ev){
     '<div>Último reporte: '+esc(ev.tipo_evento || "GPS")+' · '+esc(horaDe(ev.created_at))+' h ('+esc(haceTexto(ev.created_at))+')</div>';
   if(ev.turno) h += '<div>Turno: '+esc(ev.turno)+'</div>';
   if(ev.km!=null) h += '<div>'+Number(ev.km).toFixed(1)+' km acumulados</div>';
+  var vv = (state.velocidades && state.velocidades[u.id] != null) ? state.velocidades[u.id] : null;
+  if(vv != null) h += '<div>Velocidad: <b>'+vv+' km/h</b></div>';
   h += '<div style="margin-top:6px"><a href="'+esc(mapsLink(ev.lat, ev.lng))+'" target="_blank" rel="noopener">Abrir en Google Maps</a></div></div>';
   return h;
 }
@@ -954,7 +986,7 @@ function renderMapStatus(){
     }
     var ev = state.posiciones ? state.posiciones[u.id] : null;
     var s = ev
-      ? esc(ev.tipo_evento || "GPS")+' · '+esc(horaDe(ev.created_at))+' h · '+esc(haceTexto(ev.created_at))+' · '+Number(ev.lat).toFixed(5)+', '+Number(ev.lng).toFixed(5)
+      ? esc(ev.tipo_evento || "GPS")+' · '+esc(horaDe(ev.created_at))+' h · '+esc(haceTexto(ev.created_at))+' · '+Number(ev.lat).toFixed(5)+', '+Number(ev.lng).toFixed(5) + ((state.velocidades && state.velocidades[u.id] != null) ? ' · 🚗 '+state.velocidades[u.id]+' km/h' : '')
       : "Sin conexión — la unidad se muestra en el mapa solo mientras el conductor tenga un recorrido abierto en su app.";
     return '<div class="unitrow"><span class="swatch" style="border:3px solid '+u.color+';box-shadow:0 0 0 3px '+u.halo+'"></span>'+
       '<span class="who"><span class="t">'+esc(u.tipo)+' '+esc(u.placas)+'</span><br><span class="t" style="font-size:.95rem">'+esc(u.apellido||'')+'</span><br><span class="s">'+s+'</span></span>'+
@@ -1010,6 +1042,7 @@ function espCardsHtml(){
       '<span class="t" style="font-size:.95rem">' + esc(s0.operador || "—") + '</span><br>' +
       '<span class="s">Folio ' + lista.map(function(s){ return esc(s.folio); }).join(", ") + (s0.cliente ? " · " + esc(s0.cliente) : "") + " · " + txt + '</span></span>' +
       (gpsEv ? '<a href="' + esc(mapsLink(gpsEv.lat, gpsEv.lng)) + '" target="_blank" rel="noopener">Ver en Maps</a>' : '') +
+      (lista.some(function(s){ return espInfoDe(s).activo; }) && !window.MONITOREO ? '<button class="btn" type="button" style="margin-left:8px" onclick="limpiarViajeEspecial(\'' + p + '\')">Limpiar viaje</button>' : '') +
       '</div>';
   }).join("");
 }
@@ -1206,6 +1239,26 @@ function cerrarRecorridoUnidad(unitId){
     .then(function(){ alert("Recorrido cerrado: " + u.tipo + " " + u.placas + " · " + ab.tipo + " " + ab.turno); loadDay(); loadCierres(); })
     .catch(function(){ alert("No se pudo cerrar el recorrido (revisa la conexión e inténtalo de nuevo)."); });
 }
+/* v50: «Limpiar viaje» de una unidad de especiales (p. ej. TaskUs): registra
+   el TERMINO de cada folio abierto de la unidad, igual que si el operador
+   lo terminara en su app, y la unidad sale del mapa y del panel. */
+function limpiarViajeEspecial(placasNorm){
+  var lista = (state.esp && state.esp.servicios ? state.esp.servicios : []).filter(function(s){ return normPlacas(s.placas) === placasNorm; });
+  var activos = lista.filter(function(s){ return espInfoDe(s).activo; });
+  if(!activos.length){ alert("Esa unidad no tiene un viaje abierto hoy."); return; }
+  var folios = activos.map(function(s){ return s.folio; }).join(", ");
+  if(!confirm("¿Limpiar el viaje de la unidad " + (activos[0].placas || "") + " (" + (activos[0].operador || "") + ")?\n\nSe cierra el servicio del folio " + folios + " en la base con la hora actual, igual que si el operador lo terminara en su app.")) return;
+  var cadena = Promise.resolve();
+  activos.forEach(function(s){
+    var g = espInfoDe(s).ultimoGPS;
+    var body = { fecha: state.fecha, folio: s.folio, placas: s.placas, tipo_evento: "TERMINO", parada: null,
+      lat: g ? Number(g.lat) : null, lng: g ? Number(g.lng) : null, km: (g && g.km != null) ? Number(g.km) : 0,
+      nota: "Término de servicio · " + (s.cliente || "") + " · folio " + s.folio + " · Unidad " + (s.placas || "") + " (" + (s.operador || "") + ") · limpiado desde el monitor" };
+    cadena = cadena.then(function(){ return supaFetch("eventos_especiales", { method: "POST", headers: { "Content-Type": "application/json", "Prefer": "return=minimal" }, body: JSON.stringify(body) }); });
+  });
+  cadena.then(function(){ alert("Viaje limpiado: folio " + folios + "."); loadEspeciales(); loadMapPositions(); })
+    .catch(function(){ alert("No se pudo limpiar el viaje (revisa la conexión e inténtalo de nuevo)."); });
+}
 var rutaLayer = null;
 function quitarRuta(){
   if(rutaLayer && state.map){ state.map.removeLayer(rutaLayer); }
@@ -1317,8 +1370,8 @@ function descargarTexto(nombre, texto, mime){
   setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 400);
 }
 function puntosACSV(puntos){
-  var out = "name,description,latitude,longitude";
-  puntos.forEach(function(p){ out += "\n" + [csvCell(p.name), csvCell(p.desc), p.lat, p.lng].join(","); });
+  var out = "name,description,latitude,longitude,velocidad_kmh";
+  puntos.forEach(function(p){ out += "\n" + [csvCell(p.name), csvCell(p.desc), p.lat, p.lng, (p.vel != null ? p.vel : "")].join(","); });
   return out;
 }
 function puntosAKML(nombreDoc, puntos, linea){
@@ -1365,10 +1418,22 @@ function construirViajeDeCierre(c, rows){
     }
   });
   var desde = inicio ? new Date(inicio.created_at).getTime() : 0;
-  var pts = rows.filter(function(e){
+  var gpsEvs = rows.filter(function(e){
     var t = new Date(e.created_at).getTime();
     return unidadDeEvento(e) === unidad && e.lat != null && e.lng != null && t >= desde && t <= cierreT;
-  }).map(function(e){ return [Number(e.lat), Number(e.lng)]; });
+  });
+  var pts = gpsEvs.map(function(e){ return [Number(e.lat), Number(e.lng)]; });
+  /* v50: velocidad de cada punto GPS (tramo desde el punto anterior), para
+     que quede guardada en los históricos descargables (CSV/KML/KMZ). */
+  var velPts = gpsEvs.map(function(e, i){
+    if(!i) return null;
+    var p = gpsEvs[i-1];
+    var dt = (new Date(e.created_at) - new Date(p.created_at)) / 3600000;
+    if(dt <= 0.005 || dt > 0.25) return null;
+    var d = distKmGPS(p, e);
+    var v = d < 0.015 ? 0 : d / dt;
+    return v <= 170 ? Math.round(v) : null;
+  });
   if(pts.length < 2) return null;
   var marcas = [];
   rows.forEach(function(e){
@@ -1381,7 +1446,7 @@ function construirViajeDeCierre(c, rows){
   var ptsViaje = [];
   if(inicio && inicio.lat != null) ptsViaje.push({ name: "Inicio " + horaDe(inicio.created_at) + " h", desc: u.tipo + " " + u.placas + " · " + (c.turno || ""), lat: Number(inicio.lat), lng: Number(inicio.lng) });
   marcas.forEach(function(mk){ ptsViaje.push({ name: mk.acc + " " + mk.usuario + " " + mk.hora + " h", desc: u.tipo + " " + u.placas + " · " + (c.turno || ""), lat: mk.lat, lng: mk.lng }); });
-  pts.forEach(function(p){ ptsViaje.push({ name: "GPS", desc: u.tipo + " " + u.placas + " · " + (c.turno || ""), lat: p[0], lng: p[1] }); });
+  pts.forEach(function(p, i){ var vv = velPts[i]; ptsViaje.push({ name: "GPS", desc: u.tipo + " " + u.placas + " · " + (c.turno || "") + (vv != null ? " · " + vv + " km/h" : ""), lat: p[0], lng: p[1], vel: vv }); });
   ptsViaje.push({ name: "Cierre " + horaDe(c.created_at) + " h", desc: u.tipo + " " + u.placas + " · " + (c.turno || ""), lat: pts[pts.length - 1][0], lng: pts[pts.length - 1][1] });
   var nombreBase = "recorrido-" + String(c.turno || "taxi").replace(/[^A-Za-z0-9]+/g, "-") + "-" + (c.fecha || "");
   var etiqueta = fechaLinda(c.fecha || "") + " · " + (c.turno || "") + (tipoC ? " · " + tipoC : "") + " · " + u.tipo + " " + u.placas;
@@ -1419,9 +1484,9 @@ function viajesAKML(nombreDoc, viajes){
   return x + "</Document></kml>";
 }
 function viajesACSV(viajes){
-  var out = "recorrido,name,description,latitude,longitude";
+  var out = "recorrido,name,description,latitude,longitude,velocidad_kmh";
   viajes.forEach(function(v){
-    v.ptsViaje.forEach(function(p){ out += "\n" + [csvCell(v.etiqueta), csvCell(p.name), csvCell(p.desc), p.lat, p.lng].join(","); });
+    v.ptsViaje.forEach(function(p){ out += "\n" + [csvCell(v.etiqueta), csvCell(p.name), csvCell(p.desc), p.lat, p.lng, (p.vel != null ? p.vel : "")].join(","); });
   });
   return out;
 }
@@ -2681,6 +2746,11 @@ function cargarExcel(){
   reader.readAsArrayBuffer(f);
 }
 $("xlsxBtn").addEventListener("click", cargarExcel);
+$("xlsxClear").addEventListener("click", function(){
+  var input = $("xlsxFile");
+  if(input) input.value = "";
+  showMsg($("csvMsg"), "Archivo retirado. Ya puedes elegir uno nuevo.", true);
+});
 $("xlsxPlantilla").addEventListener("click", function(){
   var msg = $("csvMsg");
   if(!window.XLSX){ showMsg(msg, "No se cargó la librería de Excel (SheetJS). Revisa tu conexión e inténtalo de nuevo.", false); return; }
