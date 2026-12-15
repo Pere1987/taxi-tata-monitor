@@ -499,7 +499,7 @@
   </div>
 
   <footer>
-    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos. · Monitor v47
+    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos. · Monitor v48
   </footer>
 </div>
 
@@ -512,10 +512,117 @@ var PIN_OK = "1987";
 var PIN_MON = "2027"; /* vista espejo de monitoreo */
 var TZ = "America/Mexico_City";
 var TURNOS = ["06:00-14:00","14:00-22:00","22:00-06:00"];
-var UNIDADES = [
+/* ================= Unidades (v48: lista dinámica) =================
+   Antes las unidades Tata estaban fijas en el código (solo taxi y sprinter).
+   Ahora la lista se construye desde la tabla «conductores» de Supabase
+   (todos los activos) más cualquier unidad con eventos en el día, para que
+   TODO conductor dado de alta se visualice igual: pin en el mapa con
+   placas + nombre y tarjeta de estado de conexión. Las dos clásicas
+   conservan su identidad visual cuando están entre los conductores. */
+var UNIDADES_CLASICAS = [
   { id:"taxi", placas:"UDT635B", conductor:"Carlos Ferman", apellido:"Ferman", tipo:"Taxi", color:"#0284c7", halo:"rgba(2,132,199,.35)" },
   { id:"sprinter", placas:"81RC2V", conductor:"Vicente", apellido:"Vicente", tipo:"Sprinter", color:"#16a34a", halo:"rgba(22,163,74,.35)" }
 ];
+var UNIDADES = UNIDADES_CLASICAS.slice();
+var PALETA_UNIDADES = ["#9333ea","#ea580c","#0891b2","#be185d","#65a30d","#7c3aed","#b45309","#0f766e","#a21caf","#1d4ed8"];
+var condParaUnidades = null; /* última lectura de «conductores» para mapa/panel; null = aún sin leer o falló */
+function haloDe(hex){
+  var r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
+  return "rgba("+r+","+g+","+b+",.35)";
+}
+function apellidoDe(nombre){
+  var t = String(nombre||"").trim().split(/\s+/).filter(Boolean);
+  if(!t.length) return "";
+  if(t.length>=3) return t[t.length-2]; /* primer apellido en nombres de 3+ palabras */
+  return t[t.length-1];
+}
+function buscarUnidadPorPlacas(p){
+  var n = normPlacas(p);
+  if(!n) return null;
+  return UNIDADES.filter(function(u){ return normPlacas(u.placas)===n; })[0] || null;
+}
+function esClasica(u){
+  return UNIDADES_CLASICAS.some(function(cl){ return normPlacas(cl.placas)===normPlacas(u.placas); });
+}
+function reconstruirUnidades(){
+  var fuente = (condParaUnidades && condParaUnidades.length) ? condParaUnidades
+    : ((typeof condCache!=="undefined" && condCache && condCache.length) ? condCache : null);
+  var nuevas = [], vistos = {};
+  function agregar(u){ var n = normPlacas(u.placas); if(!n || vistos[n]) return; vistos[n]=true; nuevas.push(u); }
+  if(fuente){
+    var activos = fuente.filter(function(c){ return c && c.activo && normPlacas(c.placas); });
+    /* Las clásicas presentes entre los activos conservan id, color y nombre corto. */
+    UNIDADES_CLASICAS.forEach(function(cl){
+      if(activos.some(function(c){ return normPlacas(c.placas)===normPlacas(cl.placas); })) agregar(cl);
+    });
+    /* El resto, ordenado por placas: el color sale de la paleta por ese orden (estable). */
+    var resto = activos.filter(function(c){ return !UNIDADES_CLASICAS.some(function(cl){ return normPlacas(cl.placas)===normPlacas(c.placas); }); })
+      .sort(function(a,b){ return normPlacas(a.placas).localeCompare(normPlacas(b.placas)); });
+    resto.forEach(function(c, i){
+      var color = PALETA_UNIDADES[i % PALETA_UNIDADES.length];
+      agregar({ id:"u_"+normPlacas(c.placas), placas:normPlacas(c.placas), conductor:c.nombre || normPlacas(c.placas),
+        apellido:apellidoDe(c.nombre), tipo:(c.unidad && String(c.unidad).trim()) || "Unidad", color:color, halo:haloDe(color) });
+    });
+  }
+  if(!nuevas.length){
+    /* Sin lectura de conductores (falló la consulta o no hay activos): respaldo clásico. */
+    UNIDADES_CLASICAS.forEach(agregar);
+  }
+  /* Se conservan las unidades temporales ya descubiertas por eventos. */
+  (UNIDADES || []).forEach(function(u){
+    if(u.temporal) agregar(u);
+  });
+  UNIDADES = nuevas;
+}
+function refrescarUnidades(){
+  return supaFetch("conductores?select=*&order=nombre.asc").then(function(rows){
+    condParaUnidades = rows || [];
+    reconstruirUnidades();
+    return true;
+  }).catch(function(){ return false; }); /* si falla, se conserva la lista anterior */
+}
+function registrarUnidadTemporal(placas, nombre){
+  var p = normPlacas(placas);
+  if(!p) return null;
+  var ex = buscarUnidadPorPlacas(p);
+  if(ex) return ex;
+  var noClas = UNIDADES.filter(function(u){ return !esClasica(u); }).map(function(u){ return normPlacas(u.placas); });
+  noClas.push(p); noClas.sort();
+  var color = PALETA_UNIDADES[noClas.indexOf(p) % PALETA_UNIDADES.length];
+  var u = { id:"u_"+p, placas:p, conductor:nombre || p, apellido:apellidoDe(nombre || ""), tipo:"Unidad",
+    color:color, halo:haloDe(color), temporal:true };
+  UNIDADES.push(u);
+  return u;
+}
+/* Placas con servicio especial en el día en pantalla cuando ese día es HOY.
+   Esas unidades se visualizan como ESPECIAL (tarjeta y pin de especiales,
+   con estado desde eventos_especiales, que es donde vive su GPS); el render
+   Tata las excluye para no mostrar en paralelo una tarjeta «Sin conexión»
+   falsa. La deduplicación manda en este sentido: gana la vista de especial. */
+function placasConEspecialHoy(){
+  var set = {};
+  if(state.esp && state.esp.ok && state.fecha === todayISO()){
+    state.esp.servicios.forEach(function(s){
+      var p = normPlacas(s.placas);
+      if(p) set[p] = true;
+    });
+  }
+  return set;
+}
+/* Unidades que se pintan en mapa/panel: todas las de la lista dinámica; las
+   temporales solo si tienen posición actual o eventos en el día en pantalla
+   (para no llenar el panel con placas de descargas de otros días). Las que
+   hoy traen un servicio especial NO se pintan como Tata: las cubre su
+   tarjeta/pin de especial (ver placasConEspecialHoy). */
+function unidadesParaPanel(){
+  var espHoy = placasConEspecialHoy();
+  return UNIDADES.filter(function(u){
+    if(espHoy[normPlacas(u.placas)]) return false; /* hoy trae especial: se ve como especial */
+    if(!u.temporal) return true;
+    if(state.posiciones && state.posiciones[u.id]) return true;
+    return (state.eventos || []).some(function(e){ return unidadDeEvento(e)===u.id; });
+  });
+}
 var PLANTA = { lat: 19.220867, lng: -97.753045 };
 var FALLBACK_PROG = [{"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Ercik Garcia Diaz", "hora_programada": "04:28", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Erick Fernando Zenteno González", "hora_programada": "04:49", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Erick Fernando Zenteno González", "hora_programada": "15:10", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-07", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Ercik Garcia Diaz", "hora_programada": "15:31", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "12:24", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Brandow Rivera Santos", "hora_programada": "12:44", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Brandow Rivera Santos", "hora_programada": "23:15", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-07", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "23:35", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "20:00", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-07", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "07:59", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Isaac Santos", "hora_programada": "04:24", "lat": 18.966725, "lng": -98.2420456}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Ercik Garcia Diaz", "hora_programada": "04:51", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Ercik Garcia Diaz", "hora_programada": "15:08", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-08", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Isaac Santos", "hora_programada": "15:35", "lat": 18.966725, "lng": -98.2420456}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "12:37", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Erick Fernando Zenteno González", "hora_programada": "12:49", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Erick Fernando Zenteno González", "hora_programada": "23:10", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-08", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "23:22", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "20:00", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-08", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "07:59", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "04:26", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Ercik Garcia Diaz", "hora_programada": "04:51", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Ercik Garcia Diaz", "hora_programada": "15:08", "lat": 19.1226717, "lng": -98.2700168}, {"fecha": "2026-12-09", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "15:33", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Brandow Rivera Santos", "hora_programada": "12:33", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "13:32", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "22:28", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-09", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Brandow Rivera Santos", "hora_programada": "23:30", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "20:09", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-09", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "07:50", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "04:48", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "05:36", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "14:23", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-10", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "15:11", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Erick Fernando Zenteno González", "hora_programada": "12:31", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "13:32", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "22:28", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-10", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Erick Fernando Zenteno González", "hora_programada": "23:37", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "20:24", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Brandow Rivera Santos", "hora_programada": "20:44", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "Brandow Rivera Santos", "hora_programada": "07:15", "lat": 19.0035191, "lng": -98.2100276}, {"fecha": "2026-12-10", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "07:35", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "04:48", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "05:36", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "14:23", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-11", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "15:11", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Erick Fernando Zenteno González", "hora_programada": "12:31", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "13:32", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "22:28", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-11", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Erick Fernando Zenteno González", "hora_programada": "23:37", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "20:00", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-11", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "07:59", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "04:48", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "05:36", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Eduardo Henandez Montiel", "hora_programada": "14:23", "lat": 19.2319019, "lng": -97.7963001}, {"fecha": "2026-12-12", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "15:11", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Erick Fernando Zenteno González", "hora_programada": "12:31", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "13:32", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "22:28", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-12", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Erick Fernando Zenteno González", "hora_programada": "23:37", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "20:00", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-12", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "07:59", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "04:31", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "04:45", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "05:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "14:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 2, "usuario": "Alfredo Huerta Alejandro", "hora_programada": "15:14", "lat": 19.0324008, "lng": -98.2597323}, {"fecha": "2026-12-13", "turno": "06:00-14:00", "tipo": "SALIDA", "orden": 3, "usuario": "Cynthia Contreras Ramírez", "hora_programada": "15:28", "lat": 18.9818294, "lng": -98.1870579}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Erick Fernando Zenteno González", "hora_programada": "12:31", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "13:32", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "13:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "22:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 2, "usuario": "Esmeralda Garcés Rosas", "hora_programada": "22:28", "lat": 19.2277869, "lng": -97.8076978}, {"fecha": "2026-12-13", "turno": "14:00-22:00", "tipo": "SALIDA", "orden": 3, "usuario": "Erick Fernando Zenteno González", "hora_programada": "23:37", "lat": 19.040393, "lng": -98.2217111}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 1, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "20:00", "lat": 19.117518, "lng": -98.2991643}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "20:34", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "ENTRADA", "orden": 3, "usuario": "PLANTA AUDI", "hora_programada": "21:45", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 1, "usuario": "PLANTA AUDI", "hora_programada": "06:15", "lat": 19.220867, "lng": -97.753045}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 2, "usuario": "José Eduardo Fernández Estrada", "hora_programada": "07:25", "lat": 18.9629575, "lng": -98.2562317}, {"fecha": "2026-12-13", "turno": "22:00-06:00", "tipo": "SALIDA", "orden": 3, "usuario": "Pedro Félix Tlelo Cuautle", "hora_programada": "07:59", "lat": 19.117518, "lng": -98.2991643}];
 var DIAS = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
@@ -625,8 +732,10 @@ function loadDay(){
       setConn(false, /permission denied/i.test(m) ? "la base aún no da permiso de lectura a esta página" : "reintentando cada 30 s");
     } else setConn(true);
     markSync();
+    (state.eventos || []).forEach(function(e){ unidadDeEvento(e); }); /* registra unidades con eventos del día aunque no estén en «conductores» */
     renderBoard(); renderPos(); renderSos(); renderIncidencias(); renderAlertasUbic(); renderAvisoPantalla(); checarSonidos(); renderAvEnviados();
     loadMapPositions(); loadEspeciales();
+    refrescarUnidades().then(function(){ renderMap(); renderMapStatus(); }); /* v48: la lista de unidades se refresca con el ciclo normal (30 s) */
   });
 }
 
@@ -667,27 +776,57 @@ function ultimoGPS(turno){
 }
 
 /* ================= Mapa en vivo ================= */
-/* La unidad de cada evento se identifica por las placas en la nota («Unidad UDT635B…»);
-   si la nota no las trae, se respalda con el conductor mencionado o con el turno/día. */
+/* La unidad de cada evento se identifica por las placas de la nota con el
+   patrón «Unidad {PLACAS}» contra la lista dinámica de unidades; si esas
+   placas no están registradas, se crea una unidad temporal con el nombre
+   que la nota trae entre paréntesis. Si la nota no trae placas, se respalda
+   con el conductor mencionado o con el turno/día (comportamiento clásico). */
+function placasYNombreDeEvento(e){
+  var nota = String((e && e.nota) || "");
+  var m = nota.match(/Unidad\s+([A-Za-z0-9]+)\s*(?:\(([^)]+)\))?/i);
+  if(m) return { placas: normPlacas(m[1]), nombre: m[2] ? m[2].trim() : "" };
+  if(e && e.usuario && buscarUnidadPorPlacas(e.usuario)) return { placas: normPlacas(e.usuario), nombre: "" };
+  return { placas: "", nombre: "" };
+}
+function unidadSprinterRef(){
+  return UNIDADES.filter(function(u){ return normPlacas(u.placas)==="81RC2V" || /SPRINTER/i.test(u.tipo || ""); })[0] || null;
+}
+function unidadTaxiRef(){
+  return UNIDADES.filter(function(u){ return normPlacas(u.placas)==="UDT635B"; })[0] || UNIDADES[0] || null;
+}
 function unidadDeEvento(e){
-  var bruto = ((e && e.nota) || "") + " " + ((e && e.usuario) || "");
-  var norm = bruto.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if(norm.indexOf("UDT635B")>=0) return "taxi";
-  if(norm.indexOf("81RC2V")>=0) return "sprinter";
-  var up = bruto.toUpperCase();
-  if(up.indexOf("VICENTE")>=0 || up.indexOf("SPRINTER")>=0) return "sprinter";
-  if(up.indexOf("CARLOS")>=0 || up.indexOf("FERMAN")>=0) return "taxi";
+  var info = placasYNombreDeEvento(e);
+  if(info.placas){
+    var u = buscarUnidadPorPlacas(info.placas);
+    if(u) return u.id;
+    var t = registrarUnidadTemporal(info.placas, info.nombre);
+    if(t) return t.id;
+  }
+  var bruto = (((e && e.nota) || "") + " " + ((e && e.usuario) || "")).toUpperCase();
+  var porNombre = null;
+  UNIDADES.forEach(function(u){
+    if(porNombre) return;
+    var nom = String(u.conductor || "").toUpperCase();
+    var ap = String(u.apellido || "").toUpperCase();
+    var toks = nom.split(/\s+/).filter(Boolean);
+    var primero = toks.length ? toks[0] : "", ultimo = toks.length ? toks[toks.length-1] : "";
+    if((nom && bruto.indexOf(nom)>=0) || (ap && bruto.indexOf(ap)>=0) ||
+       (primero.length>3 && bruto.indexOf(primero)>=0) || (ultimo.length>3 && bruto.indexOf(ultimo)>=0)) porNombre = u;
+  });
+  if(porNombre) return porNombre.id;
+  if(bruto.indexOf("SPRINTER")>=0){ var sp0 = unidadSprinterRef(); if(sp0) return sp0.id; }
   var f = (e && e.fecha) || state.fecha || "";
   var dow = null;
   if(f) dow = new Date(f+"T12:00:00").getDay();
-  if(dow===0 || dow===6) return "sprinter"; /* sáb–dom la Sprinter cubre los tres turnos */
-  if(e && e.turno==="22:00-06:00") return "sprinter"; /* entre semana, la noche es de la Sprinter */
-  return "taxi";
+  if(dow===0 || dow===6){ var sp = unidadSprinterRef(); if(sp) return sp.id; } /* sáb–dom la Sprinter cubre los tres turnos */
+  if(e && e.turno==="22:00-06:00"){ var sp2 = unidadSprinterRef(); if(sp2) return sp2.id; } /* entre semana, la noche es de la Sprinter */
+  var tx = unidadTaxiRef();
+  return tx ? tx.id : "taxi";
 }
 function posicionesPorUnidad(candidatos){
   /* Una unidad SOLO se muestra si está CONECTADA: su evento INICIO/CIERRE más
      reciente es un INICIO (recorrido abierto). Al cerrar, su pin desaparece. */
-  var pos = { taxi: null, sprinter: null };
+  var pos = {}; /* unitId -> último evento con GPS de la unidad, solo si está conectada */
   var ordenados = (candidatos||[]).slice().sort(function(a,b){ return new Date(b.created_at) - new Date(a.created_at); });
   var estado = {}; /* unitId -> true si el INICIO/CIERRE más reciente es INICIO */
   ordenados.forEach(function(e){
@@ -734,7 +873,7 @@ function renderMapFallback(){
      el posicionamiento se ve aunque la librería del mapa no haya cargado. */
   var best = null;
   if(state.posiciones){
-    UNIDADES.forEach(function(u){
+    unidadesParaPanel().forEach(function(u){
       var ev = state.posiciones[u.id];
       if(ev && (!best || new Date(ev.created_at) > new Date(best.created_at))) best = ev;
     });
@@ -779,7 +918,7 @@ function initMap(){
 }
 function renderMapStatus(){
   var box = $("mapStatus"); if(!box) return;
-  var html = UNIDADES.map(function(u){
+  var html = unidadesParaPanel().map(function(u){
     var ev = state.posiciones ? state.posiciones[u.id] : null;
     var s = ev
       ? esc(ev.tipo_evento || "GPS")+' · '+esc(horaDe(ev.created_at))+' h · '+esc(haceTexto(ev.created_at))+' · '+Number(ev.lat).toFixed(5)+', '+Number(ev.lng).toFixed(5)
@@ -795,18 +934,20 @@ function renderMapStatus(){
 }
 /* v47: tarjetas de las unidades de servicios especiales de HOY en el panel
    de unidades. Una tarjeta por placas (si la unidad trae dos folios hoy, se
-   listan ambos), sin duplicar las unidades Tata. El estado de conexión sale
-   de eventos_especiales: con eventos hoy (GPS, INICIO, etc.) se muestra en
-   servicio con la hora del último reporte; sin eventos, «Sin conexión». */
+   listan ambos). El estado de conexión sale de eventos_especiales: con
+   eventos hoy (GPS, INICIO, etc.) se muestra en servicio con la hora del
+   último reporte; sin eventos, «Sin conexión».
+   v48: la tarjeta de especial se muestra AUNQUE las placas estén en la lista
+   dinámica de conductores (p. ej. Abimael, 33RB7V): si la unidad trae un
+   especial hoy, su tarjeta visible es ESTA; la deduplicación la hace el
+   render Tata, que excluye esas placas (ver placasConEspecialHoy). */
 function espCardsHtml(){
   if(!state.esp || !state.esp.ok) return "";
   if(state.fecha !== todayISO()) return ""; /* solo los especiales de hoy */
-  var tataPlacas = {};
-  UNIDADES.forEach(function(u){ tataPlacas[String(u.placas || "").toUpperCase().replace(/[^A-Z0-9]/g, "")] = true; });
   var porPlacas = {}, orden = [];
   state.esp.servicios.forEach(function(s){
-    var p = String(s.placas || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if(!p || tataPlacas[p]) return;
+    var p = normPlacas(s.placas);
+    if(!p) return;
     if(!porPlacas[p]){ porPlacas[p] = []; orden.push(p); }
     porPlacas[p].push(s);
   });
@@ -845,7 +986,9 @@ function renderMap(){
   initMap();
   if(!state.map) return;
   var bounds = [];
-  UNIDADES.forEach(function(u){
+  var visiblesPanel = {};
+  unidadesParaPanel().forEach(function(u){
+    visiblesPanel[u.id] = true;
     var ev = state.posiciones ? state.posiciones[u.id] : null;
     if(ev){
       var latlng = [Number(ev.lat), Number(ev.lng)];
@@ -861,6 +1004,11 @@ function renderMap(){
       state.map.removeLayer(state.markers[u.id]);
       delete state.markers[u.id];
     }
+  });
+  /* Marcadores de unidades que ya no están en la lista visible (p. ej. un
+     conductor desactivado): se retiran del mapa. */
+  Object.keys(state.markers).forEach(function(id){
+    if(!visiblesPanel[id]){ state.map.removeLayer(state.markers[id]); delete state.markers[id]; }
   });
   /* Especiales activos (v40): pin amarillo «E» por servicio con INICIO y sin
      TERMINO, en su último evento con GPS. Al terminar, el pin desaparece. */
@@ -2667,6 +2815,7 @@ function guardarConductor(id, patch, que){
   return supaFetch("conductores?id=eq."+id, { method:"PATCH", headers:{ "Prefer":"return=minimal" }, body: JSON.stringify(patch) })
     .then(function(){
       condCache.forEach(function(x){ if(String(x.id)===String(id)){ for(var k in patch) x[k]=patch[k]; } });
+      condParaUnidades = condCache; reconstruirUnidades(); renderMapStatus(); renderMap(); /* v48: el cambio se refleja en mapa/panel */
       showMsg($("condMsg"), "Guardado ("+que+").", true);
     })
     .catch(function(e){ showMsg($("condMsg"), "No se pudo guardar ("+que+"): "+e.message, false); });
@@ -2720,6 +2869,7 @@ function renderConductores(){
 function cargarConductores(){
   return supaFetch("conductores?select=*&order=nombre.asc").then(function(rows){
     condCache = rows || [];
+    condParaUnidades = condCache; reconstruirUnidades(); /* v48: mapa/panel usan la misma lectura */
     renderConductores();
   }).catch(function(e){
     $("condList").innerHTML = '<p class="empty">No se pudo leer la tabla de conductores: '+esc(e.message)+'</p>';
