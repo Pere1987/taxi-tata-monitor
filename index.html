@@ -117,6 +117,8 @@
   .unitrow .who .t{font-weight:700;font-family:"Barlow Semi Condensed",sans-serif}
   .unitrow .who .s{font-size:.88rem;color:var(--ink2)}
   .unitrow a{font-size:.88rem;font-weight:600;white-space:nowrap}
+  .unitrow-off{opacity:.72}
+  .unitrow-off .who .t{color:var(--ink2)}
 
   /* ---------- Recorrido cards ---------- */
   h2.sec{font-family:"Barlow Condensed",sans-serif;font-size:1.45rem;text-transform:uppercase;letter-spacing:.03em;margin:30px 0 4px;border-bottom:3px solid var(--accent);padding-bottom:4px}
@@ -499,7 +501,7 @@
   </div>
 
   <footer>
-    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos. · Monitor v48
+    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos. · Monitor v49
   </footer>
 </div>
 
@@ -512,13 +514,18 @@ var PIN_OK = "1987";
 var PIN_MON = "2027"; /* vista espejo de monitoreo */
 var TZ = "America/Mexico_City";
 var TURNOS = ["06:00-14:00","14:00-22:00","22:00-06:00"];
-/* ================= Unidades (v48: lista dinámica) =================
+/* ================= Unidades (v48: lista dinámica · v49: también inactivos) =================
    Antes las unidades Tata estaban fijas en el código (solo taxi y sprinter).
    Ahora la lista se construye desde la tabla «conductores» de Supabase
-   (todos los activos) más cualquier unidad con eventos en el día, para que
-   TODO conductor dado de alta se visualice igual: pin en el mapa con
-   placas + nombre y tarjeta de estado de conexión. Las dos clásicas
-   conservan su identidad visual cuando están entre los conductores. */
+   más cualquier unidad con eventos en el día, para que TODO conductor
+   dado de alta se visualice igual: pin en el mapa con placas + nombre y
+   tarjeta de estado de conexión. Las dos clásicas conservan su identidad
+   visual cuando están entre los conductores.
+   v49: se listan TODOS los conductores registrados, también los
+   inactivos (activo=false, p. ej. Ferman cuando lo cubre Osmar): su
+   tarjeta se pinta en gris con la leyenda «Inactivo — sin recorridos
+   asignados» y nunca generan pin, para no confundirlos con un activo
+   que simplemente no se ha conectado. */
 var UNIDADES_CLASICAS = [
   { id:"taxi", placas:"UDT635B", conductor:"Carlos Ferman", apellido:"Ferman", tipo:"Taxi", color:"#0284c7", halo:"rgba(2,132,199,.35)" },
   { id:"sprinter", placas:"81RC2V", conductor:"Vicente", apellido:"Vicente", tipo:"Sprinter", color:"#16a34a", halo:"rgba(22,163,74,.35)" }
@@ -550,22 +557,35 @@ function reconstruirUnidades(){
   var nuevas = [], vistos = {};
   function agregar(u){ var n = normPlacas(u.placas); if(!n || vistos[n]) return; vistos[n]=true; nuevas.push(u); }
   if(fuente){
-    var activos = fuente.filter(function(c){ return c && c.activo && normPlacas(c.placas); });
-    /* Las clásicas presentes entre los activos conservan id, color y nombre corto. */
-    UNIDADES_CLASICAS.forEach(function(cl){
-      if(activos.some(function(c){ return normPlacas(c.placas)===normPlacas(cl.placas); })) agregar(cl);
-    });
-    /* El resto, ordenado por placas: el color sale de la paleta por ese orden (estable). */
-    var resto = activos.filter(function(c){ return !UNIDADES_CLASICAS.some(function(cl){ return normPlacas(cl.placas)===normPlacas(c.placas); }); })
-      .sort(function(a,b){ return normPlacas(a.placas).localeCompare(normPlacas(b.placas)); });
-    resto.forEach(function(c, i){
+    var conPlacas = fuente.filter(function(c){ return c && normPlacas(c.placas); });
+    var activos = conPlacas.filter(function(c){ return c.activo; });
+    var inactivos = conPlacas.filter(function(c){ return !c.activo; });
+    function esClasicaC(c){ return UNIDADES_CLASICAS.some(function(cl){ return normPlacas(cl.placas)===normPlacas(c.placas); }); }
+    function porPlacas(a,b){ return normPlacas(a.placas).localeCompare(normPlacas(b.placas)); }
+    function unidadDesde(c, i, act){
       var color = PALETA_UNIDADES[i % PALETA_UNIDADES.length];
-      agregar({ id:"u_"+normPlacas(c.placas), placas:normPlacas(c.placas), conductor:c.nombre || normPlacas(c.placas),
-        apellido:apellidoDe(c.nombre), tipo:(c.unidad && String(c.unidad).trim()) || "Unidad", color:color, halo:haloDe(color) });
+      return { id:"u_"+normPlacas(c.placas), placas:normPlacas(c.placas), conductor:c.nombre || normPlacas(c.placas),
+        apellido:apellidoDe(c.nombre), tipo:(c.unidad && String(c.unidad).trim()) || "Unidad", color:color, halo:haloDe(color), activo:act };
+    }
+    /* Primero las activas: las clásicas conservan id, color y nombre corto;
+       el resto, ordenado por placas (el color sale de la paleta por ese
+       orden, estable). Al final las inactivas (v49), con el mismo criterio
+       y su bandera activo=false para pintarlas en gris y sin pin. */
+    UNIDADES_CLASICAS.forEach(function(cl){
+      if(activos.some(function(c){ return normPlacas(c.placas)===normPlacas(cl.placas); }))
+        agregar(Object.assign({}, cl, { activo:true }));
     });
+    var restoAct = activos.filter(function(c){ return !esClasicaC(c); }).sort(porPlacas);
+    restoAct.forEach(function(c, i){ agregar(unidadDesde(c, i, true)); });
+    UNIDADES_CLASICAS.forEach(function(cl){
+      if(inactivos.some(function(c){ return normPlacas(c.placas)===normPlacas(cl.placas); }))
+        agregar(Object.assign({}, cl, { activo:false }));
+    });
+    var restoIna = inactivos.filter(function(c){ return !esClasicaC(c); }).sort(porPlacas);
+    restoIna.forEach(function(c, i){ agregar(unidadDesde(c, restoAct.length + i, false)); });
   }
   if(!nuevas.length){
-    /* Sin lectura de conductores (falló la consulta o no hay activos): respaldo clásico. */
+    /* Sin lectura de conductores (falló la consulta o no hay registros): respaldo clásico. */
     UNIDADES_CLASICAS.forEach(agregar);
   }
   /* Se conservan las unidades temporales ya descubiertas por eventos. */
@@ -874,6 +894,7 @@ function renderMapFallback(){
   var best = null;
   if(state.posiciones){
     unidadesParaPanel().forEach(function(u){
+      if(u.activo === false) return; /* v49: una inactiva no se pinta como activa */
       var ev = state.posiciones[u.id];
       if(ev && (!best || new Date(ev.created_at) > new Date(best.created_at))) best = ev;
     });
@@ -918,7 +939,19 @@ function initMap(){
 }
 function renderMapStatus(){
   var box = $("mapStatus"); if(!box) return;
-  var html = unidadesParaPanel().map(function(u){
+  /* v49: primero las unidades activas y al final las inactivas (orden
+     estable dentro de cada grupo: el de la lista dinámica, por placas). */
+  var panel = unidadesParaPanel();
+  var lista = panel.filter(function(u){ return u.activo !== false; })
+    .concat(panel.filter(function(u){ return u.activo === false; }));
+  var html = lista.map(function(u){
+    if(u.activo === false){
+      /* Inactiva: tarjeta en gris, sin posición ni pin; no es un «Sin
+         conexión» (no trabaja hoy), es un conductor dado de baja temporal. */
+      return '<div class="unitrow unitrow-off"><span class="swatch" style="border:3px solid #9ca3af;box-shadow:0 0 0 3px rgba(156,163,175,.35)"></span>'+
+        '<span class="who"><span class="t">'+esc(u.tipo)+' '+esc(u.placas)+'</span><br><span class="t" style="font-size:.95rem">'+esc(u.apellido||'')+'</span><br><span class="s">Inactivo — sin recorridos asignados.</span></span>'+
+        '</div>';
+    }
     var ev = state.posiciones ? state.posiciones[u.id] : null;
     var s = ev
       ? esc(ev.tipo_evento || "GPS")+' · '+esc(horaDe(ev.created_at))+' h · '+esc(haceTexto(ev.created_at))+' · '+Number(ev.lat).toFixed(5)+', '+Number(ev.lng).toFixed(5)
@@ -989,7 +1022,9 @@ function renderMap(){
   var visiblesPanel = {};
   unidadesParaPanel().forEach(function(u){
     visiblesPanel[u.id] = true;
-    var ev = state.posiciones ? state.posiciones[u.id] : null;
+    /* v49: una unidad inactiva nunca genera pin, aunque traiga una posición
+       vieja de hoy; si ya tenía marcador, el else de abajo lo retira. */
+    var ev = (u.activo === false) ? null : (state.posiciones ? state.posiciones[u.id] : null);
     if(ev){
       var latlng = [Number(ev.lat), Number(ev.lng)];
       bounds.push(latlng);
