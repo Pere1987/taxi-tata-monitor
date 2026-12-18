@@ -257,9 +257,9 @@
   </div>
 
   <h2 class="sec">Mapa en vivo</h2>
-  <p class="sec-note">Las unidades sobre el mapa, como en el rastreo de ruta: pin con las placas de cada unidad en su última posición GPS reportada. Toca un pin para ver el detalle y abrirlo en Google Maps. El mapa se mueve solo cuando entra un reporte nuevo.</p>
+  <p class="sec-note">Las unidades sobre el mapa, como en el rastreo de ruta: pin con las placas de cada unidad en su última posición GPS reportada. Toca un pin para ver el detalle y abrirlo en Google Maps. El mapa encuadra solo a todas las unidades conectadas al abrirse y cuando se conecta una nueva; si lo mueves a mano, respeta tu vista y vuelves a encuadrarlas todas con «Centrar en las unidades».</p>
   <div id="liveMap" role="img" aria-label="Mapa con la posición actual del taxi y la Sprinter"></div>
-  <div class="btnrow"><button class="btn hidden" id="rutaOffBtn" type="button" onclick="quitarRuta()">Quitar ruta del mapa</button></div>
+  <div class="btnrow"><button class="btn" id="centrarBtn" type="button" onclick="centrarUnidades()">🎯 Centrar en las unidades</button><button class="btn hidden" id="rutaOffBtn" type="button" onclick="quitarRuta()">Quitar ruta del mapa</button></div>
   <p class="sec-note hidden" id="rutaInfo" style="font-size:1rem"></p>
   <div class="mapstatus" id="mapStatus"></div>
   <p class="sec-note" style="margin-top:14px">🚦 <b>Tráfico en vivo (TomTom) sobre este mismo mapa:</b> solo se pintan las vialidades con <b>congestión real</b> (amarillo/rojo) y aparecen los íconos de accidentes y cierres. Enciende o apaga cada capa con el botón de capas (esquina superior derecha del mapa).</p>
@@ -648,7 +648,7 @@ var DIAS = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"
 var MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 
 /* ================= Estado ================= */
-var state = { fecha: null, prog: [], eventos: [], progSource: "base", connOk: false, lastSync: null, posiciones: null, map: null, markers: {}, mapFitted: false, esp: null, espMarkers: {} };
+var state = { fecha: null, prog: [], eventos: [], progSource: "base", connOk: false, lastSync: null, posiciones: null, map: null, markers: {}, mapFitted: false, mapManual: false, mapClaves: {}, mapAjustando: false, mapBounds: [], esp: null, espMarkers: {} };
 
 /* ================= Utilidades ================= */
 function $(id){ return document.getElementById(id); }
@@ -967,7 +967,34 @@ function initMap(){
   var plantaIcon = L.divIcon({ className: "planta-wrap", html: '<div class="planta-pin">AUDI</div>', iconSize: [44,22], iconAnchor: [22,11] });
   L.marker([PLANTA.lat, PLANTA.lng], { icon: plantaIcon }).addTo(state.map)
     .bindPopup('<div class="pop"><div class="pop-t">Planta Audi</div><div>Destino de los recorridos.</div><div style="margin-top:6px"><a href="'+esc(mapsLink(PLANTA.lat, PLANTA.lng))+'" target="_blank" rel="noopener">Abrir en Google Maps</a></div></div>');
+  /* Auto-encuadre (pedido de Hector 2026-12-18): si Hector mueve el mapa a
+     mano (arrastre, rueda del mouse o botones de zoom), la vista queda suya
+     y el refresco ya no se la roba; el botón «Centrar en las unidades»
+     devuelve el encuadre automático. Los movimientos programáticos
+     (encuadrarMapa, «Ver recorrido») van marcados con state.mapAjustando
+     para no contar como gesto manual. */
+  state.map.on("dragstart", function(){ state.mapManual = true; });
+  state.map.on("zoomstart", function(){ if(!state.mapAjustando) state.mapManual = true; });
+  state.map.on("moveend", function(){ state.mapAjustando = false; });
+  state.map.getContainer().addEventListener("wheel", function(){ state.mapManual = true; }, { passive: true });
   setTimeout(function(){ if(state.map) state.map.invalidateSize(); }, 300);
+}
+/* Encuadra el mapa sobre las posiciones dadas: una sola unidad → vista de
+   calle (zoom 13); varias → fitBounds con margen, sin pasar de zoom 13. */
+function encuadrarMapa(bounds){
+  if(!state.map || !bounds || !bounds.length) return;
+  state.mapAjustando = true;
+  if(bounds.length===1) state.map.setView(bounds[0], 13);
+  else state.map.fitBounds(bounds, { padding: [55,55], maxZoom: 13 });
+  setTimeout(function(){ if(state.map) state.map.invalidateSize(); }, 250);
+  setTimeout(function(){ state.mapAjustando = false; }, 500);
+}
+/* Botón «Centrar en las unidades»: devuelve el control al encuadre
+   automático y encuadra de inmediato a todas las unidades conectadas. */
+function centrarUnidades(){
+  state.mapManual = false;
+  state.mapFitted = false;
+  renderMap();
 }
 function renderMapStatus(){
   var box = $("mapStatus"); if(!box) return;
@@ -1052,6 +1079,7 @@ function renderMap(){
   initMap();
   if(!state.map) return;
   var bounds = [];
+  var clavesFit = {};
   var visiblesPanel = {};
   unidadesParaPanel().forEach(function(u){
     visiblesPanel[u.id] = true;
@@ -1061,6 +1089,7 @@ function renderMap(){
     if(ev){
       var latlng = [Number(ev.lat), Number(ev.lng)];
       bounds.push(latlng);
+      clavesFit[u.id] = true;
       if(state.markers[u.id]){
         state.markers[u.id].setLatLng(latlng);
         state.markers[u.id].setIcon(markerIcon(u));
@@ -1093,6 +1122,7 @@ function renderMap(){
     var ll = [Number(ev.lat), Number(ev.lng)];
     bounds.push(ll);
     var key = "esp" + f;
+    clavesFit[key] = true;
     if(state.espMarkers[key]){
       state.espMarkers[key].setLatLng(ll);
       state.espMarkers[key].setIcon(espMarkerIcon(s));
@@ -1107,17 +1137,22 @@ function renderMap(){
       delete state.espMarkers[key];
     }
   });
+  /* Auto-encuadre (pedido de Hector 2026-12-18): TODAS las unidades
+     conectadas se ven juntas en la misma pantalla. Encuadra al cargar el
+     mapa y cuando se conecta una unidad nueva (hayNueva); mientras Hector
+     no toque el mapa, también reencuadra si un pin sale de la vista. Si ya
+     movió el mapa o hizo zoom a mano (state.mapManual), el refresco respeta
+     su vista y solo vuelve a encuadrar con «Centrar en las unidades». */
+  var hayNueva = Object.keys(clavesFit).some(function(k){ return !state.mapClaves[k]; });
+  state.mapClaves = clavesFit;
+  state.mapBounds = bounds.slice();
   if(bounds.length){
-    /* Encuadra la primera vez y reencuadra siempre que un pin quede fuera de la
-       vista actual: los pines nunca quedan escondidos fuera de pantalla. */
     var view = null;
     try{ view = state.map.getBounds(); }catch(e){}
     var fuera = !view || bounds.some(function(b){ return !view.contains(b); });
-    if(!state.mapFitted || fuera){
+    if(!state.mapFitted || (!state.mapManual && (hayNueva || fuera))){
       state.mapFitted = true;
-      if(bounds.length===1) state.map.setView(bounds[0], 13);
-      else state.map.fitBounds(bounds, { padding: [55,55], maxZoom: 13 });
-      setTimeout(function(){ if(state.map) state.map.invalidateSize(); }, 250);
+      encuadrarMapa(bounds);
     }
   }
 }
@@ -1329,7 +1364,9 @@ function verRecorrido(cierreId){
             .bindTooltip(mk.usuario, { direction: "top", offset: [0, -10] });
         });
         g.addTo(state.map); rutaLayer = g;
+        state.mapAjustando = true; /* «Ver recorrido» no cuenta como control manual del mapa */
         state.map.fitBounds(L.latLngBounds(linea).pad(0.12));
+        setTimeout(function(){ state.mapAjustando = false; }, 500);
         var b = $("rutaOffBtn"); if(b) b.classList.remove("hidden");
         var kmTxt = (kmRuta != null ? kmRuta.toFixed(1) : (kmApp != null ? kmApp.toFixed(1) : "—"));
         /* Datos del viaje para descargar CSV/KML (v40): paradas reales + GPS. */
