@@ -203,6 +203,15 @@
   .brandbar .bs{color:var(--ink2);font-size:.85rem}
   #gate .box{border-top:7px solid #ffd600}
   .statusbar{border-bottom:3px solid #ffd600}
+  /* ---------- Alta de parada (v52) ---------- */
+  .alta-chain{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+  .alta-chain .ac-t{font-weight:700;font-family:"Barlow Semi Condensed",sans-serif;font-size:1.05rem}
+  .alta-chain .ac-row{font-size:.93rem;padding:2px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}
+  .alta-chain .ac-new{background:var(--ok-soft);border-radius:6px;padding:1px 7px;font-weight:600}
+  .alta-chain .ac-chg{color:#b3261e;font-weight:600}
+  .alta-notif{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+  .alta-notif .an-t{font-weight:700;font-size:.95rem;margin:10px 0 4px}
+  .alta-notif textarea{min-height:96px;font-family:inherit;font-size:.9rem;line-height:1.45}
 </style>
 </head>
 <body>
@@ -257,9 +266,9 @@
   </div>
 
   <h2 class="sec">Mapa en vivo</h2>
-  <p class="sec-note">Las unidades sobre el mapa, como en el rastreo de ruta: pin con las placas de cada unidad en su última posición GPS reportada. Toca un pin para ver el detalle y abrirlo en Google Maps. El mapa encuadra solo a todas las unidades conectadas al abrirse y cuando se conecta una nueva; si lo mueves a mano, respeta tu vista y vuelves a encuadrarlas todas con «Centrar en las unidades».</p>
+  <p class="sec-note">Las unidades sobre el mapa, como en el rastreo de ruta: pin con las placas de cada unidad en su última posición GPS reportada. Toca un pin para ver el detalle y abrirlo en Google Maps. El mapa se mueve solo cuando entra un reporte nuevo.</p>
   <div id="liveMap" role="img" aria-label="Mapa con la posición actual del taxi y la Sprinter"></div>
-  <div class="btnrow"><button class="btn" id="centrarBtn" type="button" onclick="centrarUnidades()">🎯 Centrar en las unidades</button><button class="btn hidden" id="rutaOffBtn" type="button" onclick="quitarRuta()">Quitar ruta del mapa</button></div>
+  <div class="btnrow"><button class="btn hidden" id="rutaOffBtn" type="button" onclick="quitarRuta()">Quitar ruta del mapa</button></div>
   <p class="sec-note hidden" id="rutaInfo" style="font-size:1rem"></p>
   <div class="mapstatus" id="mapStatus"></div>
   <p class="sec-note" style="margin-top:14px">🚦 <b>Tráfico en vivo (TomTom) sobre este mismo mapa:</b> solo se pintan las vialidades con <b>congestión real</b> (amarillo/rojo) y aparecen los íconos de accidentes y cierres. Enciende o apaga cada capa con el botón de capas (esquina superior derecha del mapa).</p>
@@ -367,6 +376,42 @@
       <div class="msg" id="pdfMsg"></div>
     </div>
     <div class="msg" id="csvMsg"></div>
+  </div>
+
+  <h2 class="sec">Alta de parada</h2>
+  <p class="sec-note">Cuando el cliente pide agregar un usuario a un turno: captura sus datos y la app calcula en qué punto de la ruta va su parada y a qué hora (con OSRM, manteniendo fija la hora de Planta Audi), la guarda en la programación y deja listos los avisos para el usuario, el coordinador, el grupo del cliente y el grupo de operadores.</p>
+  <div class="panel">
+    <div class="btnrow" style="margin-top:0;align-items:center">
+      <input type="text" id="altaNombre" placeholder="Nombre completo del usuario" aria-label="Nombre del usuario" style="flex:2;min-width:220px" />
+      <input type="tel" id="altaTel" placeholder="Teléfono (10 dígitos)" aria-label="Teléfono del usuario" maxlength="14" style="flex:1;min-width:150px" />
+    </div>
+    <div class="btnrow" style="align-items:center">
+      <input type="text" id="altaDir" placeholder="Dirección (calle, número, colonia, ciudad)" aria-label="Dirección del usuario" style="flex:1;min-width:260px" />
+    </div>
+    <div class="btnrow" style="align-items:center">
+      <input type="text" id="altaLat" placeholder="Latitud" aria-label="Latitud" style="width:150px" />
+      <input type="text" id="altaLng" placeholder="Longitud" aria-label="Longitud" style="width:150px" />
+      <input type="text" id="altaCoords" placeholder="…o pega aquí «lat, lng» o una liga de Maps" aria-label="Coordenadas pegadas" style="flex:1;min-width:220px" />
+      <button class="btn" id="altaUsarCoords" type="button">Usar ubicación pegada</button>
+      <a class="btn" id="altaMapsLink" href="#" target="_blank" rel="noopener">Ver en Google Maps</a>
+    </div>
+    <div class="btnrow" style="align-items:center">
+      <input type="date" id="altaFecha" aria-label="Fecha del servicio" />
+      <select id="altaTurno" aria-label="Turno del alta">
+        <option value="06:00-14:00">06:00-14:00</option>
+        <option value="14:00-22:00">14:00-22:00</option>
+        <option value="22:00-06:00">22:00-06:00</option>
+        <option value="CENTRAL">Turno Central</option>
+      </select>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="altaRegreso" checked /> También programar el regreso (SALIDA)</label>
+    </div>
+    <div class="btnrow">
+      <button class="btn primary" id="altaCalcular" type="button">Calcular horario</button>
+      <button class="btn primary" id="altaGuardar" type="button" disabled>Guardar parada y encolar avisos</button>
+    </div>
+    <div class="msg" id="altaMsg"></div>
+    <div id="altaPreview"></div>
+    <div id="altaNotif"></div>
   </div>
 
   <h2 class="sec">Conductores y turnos</h2>
@@ -500,7 +545,7 @@
   </div>
 
   <footer>
-    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos. · Monitor v51
+    Base central: Supabase (proyecto taxi-tata-tcs). El monitor se actualiza solo cuando entra un reporte nuevo y además se refresca cada 30 segundos. La posición GPS solo llega mientras la app del taxista esté abierta en el teléfono de Carlos. · Monitor v52
   </footer>
 </div>
 
@@ -648,7 +693,7 @@ var DIAS = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"
 var MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 
 /* ================= Estado ================= */
-var state = { fecha: null, prog: [], eventos: [], progSource: "base", connOk: false, lastSync: null, posiciones: null, map: null, markers: {}, mapFitted: false, mapManual: false, mapClaves: {}, mapAjustando: false, mapBounds: [], esp: null, espMarkers: {} };
+var state = { fecha: null, prog: [], eventos: [], progSource: "base", connOk: false, lastSync: null, posiciones: null, map: null, markers: {}, mapFitted: false, esp: null, espMarkers: {} };
 
 /* ================= Utilidades ================= */
 function $(id){ return document.getElementById(id); }
@@ -967,34 +1012,7 @@ function initMap(){
   var plantaIcon = L.divIcon({ className: "planta-wrap", html: '<div class="planta-pin">AUDI</div>', iconSize: [44,22], iconAnchor: [22,11] });
   L.marker([PLANTA.lat, PLANTA.lng], { icon: plantaIcon }).addTo(state.map)
     .bindPopup('<div class="pop"><div class="pop-t">Planta Audi</div><div>Destino de los recorridos.</div><div style="margin-top:6px"><a href="'+esc(mapsLink(PLANTA.lat, PLANTA.lng))+'" target="_blank" rel="noopener">Abrir en Google Maps</a></div></div>');
-  /* Auto-encuadre (pedido de Hector 2026-12-18): si Hector mueve el mapa a
-     mano (arrastre, rueda del mouse o botones de zoom), la vista queda suya
-     y el refresco ya no se la roba; el botón «Centrar en las unidades»
-     devuelve el encuadre automático. Los movimientos programáticos
-     (encuadrarMapa, «Ver recorrido») van marcados con state.mapAjustando
-     para no contar como gesto manual. */
-  state.map.on("dragstart", function(){ state.mapManual = true; });
-  state.map.on("zoomstart", function(){ if(!state.mapAjustando) state.mapManual = true; });
-  state.map.on("moveend", function(){ state.mapAjustando = false; });
-  state.map.getContainer().addEventListener("wheel", function(){ state.mapManual = true; }, { passive: true });
   setTimeout(function(){ if(state.map) state.map.invalidateSize(); }, 300);
-}
-/* Encuadra el mapa sobre las posiciones dadas: una sola unidad → vista de
-   calle (zoom 13); varias → fitBounds con margen, sin pasar de zoom 13. */
-function encuadrarMapa(bounds){
-  if(!state.map || !bounds || !bounds.length) return;
-  state.mapAjustando = true;
-  if(bounds.length===1) state.map.setView(bounds[0], 13);
-  else state.map.fitBounds(bounds, { padding: [55,55], maxZoom: 13 });
-  setTimeout(function(){ if(state.map) state.map.invalidateSize(); }, 250);
-  setTimeout(function(){ state.mapAjustando = false; }, 500);
-}
-/* Botón «Centrar en las unidades»: devuelve el control al encuadre
-   automático y encuadra de inmediato a todas las unidades conectadas. */
-function centrarUnidades(){
-  state.mapManual = false;
-  state.mapFitted = false;
-  renderMap();
 }
 function renderMapStatus(){
   var box = $("mapStatus"); if(!box) return;
@@ -1079,7 +1097,6 @@ function renderMap(){
   initMap();
   if(!state.map) return;
   var bounds = [];
-  var clavesFit = {};
   var visiblesPanel = {};
   unidadesParaPanel().forEach(function(u){
     visiblesPanel[u.id] = true;
@@ -1089,7 +1106,6 @@ function renderMap(){
     if(ev){
       var latlng = [Number(ev.lat), Number(ev.lng)];
       bounds.push(latlng);
-      clavesFit[u.id] = true;
       if(state.markers[u.id]){
         state.markers[u.id].setLatLng(latlng);
         state.markers[u.id].setIcon(markerIcon(u));
@@ -1122,7 +1138,6 @@ function renderMap(){
     var ll = [Number(ev.lat), Number(ev.lng)];
     bounds.push(ll);
     var key = "esp" + f;
-    clavesFit[key] = true;
     if(state.espMarkers[key]){
       state.espMarkers[key].setLatLng(ll);
       state.espMarkers[key].setIcon(espMarkerIcon(s));
@@ -1137,22 +1152,17 @@ function renderMap(){
       delete state.espMarkers[key];
     }
   });
-  /* Auto-encuadre (pedido de Hector 2026-12-18): TODAS las unidades
-     conectadas se ven juntas en la misma pantalla. Encuadra al cargar el
-     mapa y cuando se conecta una unidad nueva (hayNueva); mientras Hector
-     no toque el mapa, también reencuadra si un pin sale de la vista. Si ya
-     movió el mapa o hizo zoom a mano (state.mapManual), el refresco respeta
-     su vista y solo vuelve a encuadrar con «Centrar en las unidades». */
-  var hayNueva = Object.keys(clavesFit).some(function(k){ return !state.mapClaves[k]; });
-  state.mapClaves = clavesFit;
-  state.mapBounds = bounds.slice();
   if(bounds.length){
+    /* Encuadra la primera vez y reencuadra siempre que un pin quede fuera de la
+       vista actual: los pines nunca quedan escondidos fuera de pantalla. */
     var view = null;
     try{ view = state.map.getBounds(); }catch(e){}
     var fuera = !view || bounds.some(function(b){ return !view.contains(b); });
-    if(!state.mapFitted || (!state.mapManual && (hayNueva || fuera))){
+    if(!state.mapFitted || fuera){
       state.mapFitted = true;
-      encuadrarMapa(bounds);
+      if(bounds.length===1) state.map.setView(bounds[0], 13);
+      else state.map.fitBounds(bounds, { padding: [55,55], maxZoom: 13 });
+      setTimeout(function(){ if(state.map) state.map.invalidateSize(); }, 250);
     }
   }
 }
@@ -1364,9 +1374,7 @@ function verRecorrido(cierreId){
             .bindTooltip(mk.usuario, { direction: "top", offset: [0, -10] });
         });
         g.addTo(state.map); rutaLayer = g;
-        state.mapAjustando = true; /* «Ver recorrido» no cuenta como control manual del mapa */
         state.map.fitBounds(L.latLngBounds(linea).pad(0.12));
-        setTimeout(function(){ state.mapAjustando = false; }, 500);
         var b = $("rutaOffBtn"); if(b) b.classList.remove("hidden");
         var kmTxt = (kmRuta != null ? kmRuta.toFixed(1) : (kmApp != null ? kmApp.toFixed(1) : "—"));
         /* Datos del viaje para descargar CSV/KML (v40): paradas reales + GPS. */
@@ -2859,7 +2867,7 @@ function ocultarSeccion(t){
 function aplicarModoMonitoreo(){
   document.title = "Cabina SETTEPI";
   document.querySelectorAll(".bt").forEach(function(e){ e.textContent = "Cabina SETTEPI"; });
-  ["Descargar PDF","Rol por usuario","Concentrado de la semana","Cargar programación","Conductores y turnos","Avisar asignaciones","Bitácoras de cierre","Aviso en pantalla"].forEach(ocultarSeccion);
+  ["Descargar PDF","Rol por usuario","Concentrado de la semana","Cargar programación","Alta de parada","Conductores y turnos","Avisar asignaciones","Bitácoras de cierre","Aviso en pantalla"].forEach(ocultarSeccion);
   ["incHistXlsx","incHistCsv","rgXlsx","rgCsv","repXlsx","repCsv","rgDesde","rgHasta","rgMsg","repMsg"].forEach(function(id){
     var el=$(id); if(!el) return;
     var p = el.closest ? (el.closest(".toolbar") || el.closest(".btnrow")) : null;
@@ -3204,6 +3212,360 @@ $("asigCopiar").addEventListener("click", function(){
   if(!asigTextoTodos){ showMsg($("asigMsg"), "Primero genera los avisos.", false); return; }
   copiarTexto(asigTextoTodos, $("asigMsg"), "Todos los avisos copiados.");
 });
+
+/* ================= Alta de parada (v52) =================
+   Automatiza el alta manual de un usuario a un turno (caso tipo: el
+   cliente pide una parada extra, p. ej. Iván González Villegas, 19/12,
+   turno 22:00-06:00). Flujo: el monitor captura nombre, teléfono,
+   dirección y coordenadas; la app lee la cadena actual de
+   programacion (fecha+turno+tipo), calcula con OSRM la posición que
+   menos tiempo agrega y la hora de la nueva parada manteniendo FIJA
+   la hora de PLANTA AUDI, inserta la fila, reordena «orden» y recorre
+   las horas posteriores solo si hace falta. Al final genera los 4
+   avisos (usuario, coordinador, grupo del cliente y grupo de
+   operadores) y los deja ENCOLADOS en la tabla
+   «notificaciones_whatsapp» con estado PENDIENTE: el envío automático
+   lo hará el robot de WhatsApp leyendo esa tabla (el robot aún NO lee
+   la tabla: queda pendiente de implementar en el robot; mientras
+   tanto los textos se muestran aquí con botón «Copiar» y, para el
+   usuario y el coordinador, liga wa.me para enviarlos a mano).
+   El SQL de la tabla vive en notificaciones_whatsapp.sql junto a este
+   archivo. La sección se oculta en la vista espejo de monitoreo
+   (aplicarModoMonitoreo), igual que «Cargar programación». */
+/* ALTA-CORE-INICIO — lógica pura, sin DOM ni red: la comparten el
+   formulario y la prueba de simulación del caso Iván. */
+function altaPad2(n){ return (n<10?"0":"")+n; }
+function altaMinsDe(hhmm){ if(hhmm==null) return null; var p=String(hhmm).split(":"); return parseInt(p[0],10)*60+parseInt(p[1]||"0",10); }
+function altaFmt(mins){ mins=((mins%1440)+1440)%1440; return altaPad2(Math.floor(mins/60))+":"+altaPad2(mins%60); }
+/* Minutos reales de un tramo según OSRM -> minutos programados:
+   +3 min de colchón por tramo (abordaje y tolerancia) y redondeo
+   hacia arriba a múltiplos de 5. Con esta regla se reproducen las
+   horas que se fijaron a mano en el caso Iván (20:00+24min->20:30,
+   07:25+9min->07:40, 07:40+26min->08:10). */
+function altaLegMin(osrmMin){ return Math.ceil((osrmMin+3)/5)*5; }
+function altaHaversineMin(a, b){
+  var R=6371, rad=Math.PI/180;
+  var dLat=(b.lat-a.lat)*rad, dLng=(b.lng-a.lng)*rad;
+  var s=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin(dLng/2)*Math.sin(dLng/2);
+  var km=2*R*Math.asin(Math.sqrt(s));
+  return km/28*60; /* respaldo sin OSRM: línea recta a ~28 km/h promedio urbano */
+}
+/* Asigna las horas de la cadena final. seq = orden final como índices
+   (0..n-1 paradas actuales, n = la nueva). Reglas:
+   - SALIDA: la hora de PLANTA AUDI (primera) manda y no se toca; las
+     paradas anteriores a la nueva conservan su hora; la nueva y las
+     posteriores solo se recorren si el tramo no cabe (máx. entre su
+     hora guardada y la calculada).
+   - ENTRADA: igual, pero si la llegada calculada a planta pasa la
+     hora fija de PLANTA AUDI, TODA la cadena se recorre hacia atrás
+     desde la hora de planta (ajustePlanta=true) para no moverla. */
+function altaAsignarHoras(paradas, nuevo, dur, tipo, seq, g){
+  var n = paradas.length, NUEVO = n;
+  function dato(idx){
+    if(idx===NUEVO) return { usuario:nuevo.usuario, lat:nuevo.lat, lng:nuevo.lng, id:null, ordenOriginal:null, horaOriginal:null };
+    var r = paradas[idx];
+    return { usuario:r.usuario, lat:r.lat, lng:r.lng, id:(r.id!=null?r.id:null),
+             ordenOriginal:(r.orden!=null?r.orden:null),
+             horaOriginal:(r.hora_programada!=null ? altaFmt(altaMinsDe(r.hora_programada)) : null) };
+  }
+  var m = seq.length, legs = [], mins = new Array(m), i, ajustePlanta = false;
+  for(i=0;i<m-1;i++) legs.push(altaLegMin(dur[seq[i]][seq[i+1]]));
+  if(tipo==="SALIDA"){
+    mins[0] = altaMinsDe(dato(seq[0]).horaOriginal);
+    for(i=1;i<m;i++){
+      var d = dato(seq[i]);
+      if(i<g){ mins[i] = altaMinsDe(d.horaOriginal); }
+      else if(i===g){ mins[i] = mins[i-1] + legs[i-1]; }
+      else { var calc = mins[i-1] + legs[i-1]; mins[i] = (d.horaOriginal!=null) ? Math.max(calc, altaMinsDe(d.horaOriginal)) : calc; }
+    }
+  } else { /* ENTRADA */
+    if(g===0){
+      var primera = dato(seq[1]);
+      mins[1] = altaMinsDe(primera.horaOriginal);
+      mins[0] = mins[1] - legs[0];
+      g = 0;
+    } else {
+      mins[0] = altaMinsDe(dato(seq[0]).horaOriginal);
+      for(i=1;i<g;i++) mins[i] = altaMinsDe(dato(seq[i]).horaOriginal);
+      mins[g] = mins[g-1] + legs[g-1];
+    }
+    for(i=g+1;i<m;i++){
+      var d2 = dato(seq[i]);
+      var calc2 = mins[i-1] + legs[i-1];
+      mins[i] = (d2.horaOriginal!=null) ? Math.max(calc2, altaMinsDe(d2.horaOriginal)) : calc2;
+    }
+    var idxA = m-1, horaPlanta = altaMinsDe(dato(seq[idxA]).horaOriginal);
+    if(horaPlanta!=null && mins[idxA] > horaPlanta){
+      ajustePlanta = true;
+      mins[idxA] = horaPlanta;
+      for(i=idxA-1;i>=0;i--) mins[i] = mins[i+1] - legs[i];
+    }
+  }
+  var cadena = seq.map(function(idx, pos){
+    var d = dato(idx);
+    return { usuario:d.usuario, lat:d.lat, lng:d.lng, id:d.id, orden:pos+1,
+             ordenOriginal:d.ordenOriginal, hora:altaFmt(mins[pos]), horaOriginal:d.horaOriginal,
+             esNueva: idx===NUEVO };
+  });
+  return { cadena:cadena, ajustePlanta:ajustePlanta };
+}
+/* Prueba cada hueco válido de la cadena y elige el de menor tiempo
+   total de manejo (OSRM). Entre los casi óptimos (<=3 min del mínimo)
+   gana el que menos horas ya programadas mueve — así se reproduce el
+   criterio manual: en la SALIDA del caso Iván, insertar antes de
+   Fernández ahorraba ~2 min de ruta pero movía su hora; se prefirió
+   dejar a Fernández en su 07:25 y recorrer solo a Pedro. Desempate
+   final: el hueco más tardío. */
+function altaCalcular(paradas, nuevo, dur, tipo){
+  var n = paradas.length, idxPlanta = -1, i;
+  for(i=0;i<n;i++){ if(/planta/i.test(String(paradas[i].usuario||""))) idxPlanta = i; }
+  if(idxPlanta<0) return { ok:false, error:"La cadena no trae la parada PLANTA AUDI: sin ella no se puede fijar la hora de planta." };
+  if(tipo==="ENTRADA" && idxPlanta!==n-1) return { ok:false, error:"En ENTRADA la PLANTA AUDI debe ser la última parada de la cadena y no lo es: revisa la programación base." };
+  if(tipo==="SALIDA" && idxPlanta!==0) return { ok:false, error:"En SALIDA la PLANTA AUDI debe ser la primera parada de la cadena y no lo es: revisa la programación base." };
+  var NUEVO = n;
+  function totalDe(seq){ var t=0; for(var k=0;k<seq.length-1;k++) t += dur[seq[k]][seq[k+1]]; return t; }
+  var candidatos = [];
+  for(var g=0; g<=n; g++){
+    if(tipo==="ENTRADA" && g>idxPlanta) continue; /* nunca después de planta */
+    if(tipo==="SALIDA" && g<=idxPlanta) continue; /* nunca antes de planta */
+    var seq = [];
+    for(var a=0;a<g;a++) seq.push(a);
+    seq.push(NUEVO);
+    for(var b=g;b<n;b++) seq.push(b);
+    candidatos.push({ g:g, seq:seq, total:totalDe(seq) });
+  }
+  if(!candidatos.length) return { ok:false, error:"No hay posición válida para insertar la parada en esta cadena." };
+  candidatos.sort(function(x,y){ return x.total-y.total; });
+  var minTotal = candidatos[0].total, TOL = 3, mejor = null;
+  candidatos.forEach(function(c){
+    if(c.total > minTotal + TOL) return;
+    var horas = altaAsignarHoras(paradas, nuevo, dur, tipo, c.seq, c.g);
+    var cambios = 0;
+    horas.cadena.forEach(function(s){ if(!s.esNueva && s.horaOriginal!=null && s.hora!==s.horaOriginal) cambios++; });
+    if(!mejor || cambios<mejor.cambios || (cambios===mejor.cambios && c.g>mejor.g))
+      mejor = { g:c.g, seq:c.seq, total:c.total, cambios:cambios, horas:horas };
+  });
+  return { ok:true, cadena:mejor.horas.cadena, ajustePlanta:mejor.horas.ajustePlanta,
+           totalMin:Math.round(mejor.total), posicion:mejor.g };
+}
+/* ALTA-CORE-FIN */
+
+/* ---------- Alta de parada: interfaz ---------- */
+var ALTA_COORD_LLAVE = { coord:"5215537178284@s.whatsapp.net", grupoCliente:"120363411904602162@g.us", grupoOperadores:"120363429935548478@g.us" };
+var altaCalc = null; /* cálculo vigente listo para guardar; se invalida si cambia el formulario */
+
+function altaSaludo(){
+  var h = parseInt(new Intl.DateTimeFormat("es-MX",{timeZone:TZ,hour:"2-digit",hour12:false}).format(new Date()),10);
+  return h<12 ? "buenos días" : (h<20 ? "buenas tardes" : "buenas noches");
+}
+function altaInvalida(){
+  altaCalc = null;
+  $("altaGuardar").disabled = true;
+}
+["altaNombre","altaTel","altaDir","altaLat","altaLng","altaFecha","altaTurno"].forEach(function(id){
+  $(id).addEventListener("input", altaInvalida);
+  $(id).addEventListener("change", altaInvalida);
+});
+$("altaRegreso").addEventListener("change", altaInvalida);
+$("altaFecha").value = todayISO();
+
+function altaPegarCoords(){
+  var t = $("altaCoords").value.trim();
+  var m = t.match(/(-?\d{1,3}\.\d{4,})\s*[, ]\s*(-?\d{1,3}\.\d{4,})/);
+  if(!m){ /* liga de Maps con @lat,lng o query=lat,lng */
+    m = t.match(/@(-?\d{1,3}\.\d{4,}),(-?\d{1,3}\.\d{4,})/) || t.match(/[?&]query=(-?\d{1,3}\.\d{4,}),(-?\d{1,3}\.\d{4,})/);
+  }
+  if(!m){ showMsg($("altaMsg"), "No se reconocieron coordenadas en el texto pegado. Pega algo como «18.9775543, -98.2291946» o la liga de Google Maps del punto.", false); return; }
+  $("altaLat").value = m[1]; $("altaLng").value = m[2];
+  altaRefrescaMaps();
+  showMsg($("altaMsg"), "Coordenadas tomadas: "+m[1]+", "+m[2]+". Verifica el punto en «Ver en Google Maps».", true);
+}
+function altaRefrescaMaps(){
+  var lat = parseFloat($("altaLat").value), lng = parseFloat($("altaLng").value);
+  var a = $("altaMapsLink");
+  if(isFinite(lat) && isFinite(lng)) a.href = mapsLink(lat, lng); else a.href = "#";
+}
+$("altaUsarCoords").addEventListener("click", altaPegarCoords);
+$("altaLat").addEventListener("change", altaRefrescaMaps);
+$("altaLng").addEventListener("change", altaRefrescaMaps);
+
+function altaLeerDatos(){
+  var nombre = $("altaNombre").value.trim();
+  var tel = $("altaTel").value.replace(/\D/g,"");
+  if(tel.length===12 && tel.indexOf("52")===0) tel = tel.slice(2);
+  var dir = $("altaDir").value.trim();
+  var lat = parseFloat($("altaLat").value), lng = parseFloat($("altaLng").value);
+  var fecha = $("altaFecha").value, turno = $("altaTurno").value;
+  if(!nombre) return { error:"Escribe el nombre completo del usuario." };
+  if(tel.length!==10) return { error:"El teléfono debe tener 10 dígitos (acepta que lo pegues con +52)." };
+  if(!dir) return { error:"Escribe la dirección del usuario: va en los avisos y en el aviso al coordinador." };
+  if(!(isFinite(lat)&&lat>=-90&&lat<=90) || !(isFinite(lng)&&lng>=-180&&lng<=180))
+    return { error:"Latitud/longitud no válidas: pega la ubicación del cliente y pulsa «Usar ubicación pegada»." };
+  if(!fecha) return { error:"Elige la fecha del servicio." };
+  return { nombre:nombre, tel:tel, direccion:dir, lat:lat, lng:lng, fecha:fecha, turno:turno, regreso:$("altaRegreso").checked };
+}
+function altaFetchCadena(fecha, turno, tipo){
+  return supaFetch("programacion?select=*&fecha=eq."+fecha+"&turno=eq."+encodeURIComponent(turno)+"&tipo=eq."+tipo+"&order=orden.asc");
+}
+function altaMatriz(paradas, nuevo){
+  var puntos = paradas.concat([nuevo]);
+  var coords = puntos.map(function(p){ return p.lng+","+p.lat; }).join(";");
+  return fetch("https://router.project-osrm.org/table/v1/driving/"+coords+"?annotations=duration")
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      if(!j || !j.durations) throw new Error("OSRM sin respuesta");
+      var estimado = false;
+      var m = j.durations.map(function(fila, i){
+        return fila.map(function(s, k){ if(s==null){ estimado = true; return altaHaversineMin(puntos[i], puntos[k]); } return s/60; });
+      });
+      return { matriz:m, estimado:estimado };
+    })
+    .catch(function(){
+      var m = puntos.map(function(a){ return puntos.map(function(b){ return altaHaversineMin(a, b); }); });
+      return { matriz:m, estimado:true };
+    });
+}
+function altaCalcularTipo(datos, tipo){
+  return altaFetchCadena(datos.fecha, datos.turno, tipo).then(function(rows){
+    if(!rows || !rows.length)
+      throw new Error("No hay programación de "+tipo+" del turno "+datos.turno+" el "+fechaLinda(datos.fecha)+": primero carga la programación base de ese día y turno.");
+    if(rows.some(function(r){ return normName(r.usuario)===normName(datos.nombre); }))
+      throw new Error("«"+datos.nombre+"» ya tiene parada de "+tipo+" en el turno "+datos.turno+" de ese día: no se duplicó.");
+    return altaMatriz(rows, datos).then(function(mm){
+      var res = altaCalcular(rows, datos, mm.matriz, tipo);
+      if(!res.ok) throw new Error(res.error);
+      return { tipo:tipo, res:res, estimado:mm.estimado };
+    });
+  });
+}
+function altaTextos(d, horaEnt, horaSal){
+  var primer = d.nombre.trim().split(/\s+/)[0];
+  var fEnt = fechaLinda(d.fecha);
+  var fSal = fechaLinda(d.turno==="22:00-06:00" ? shiftISO(d.fecha, 1) : d.fecha);
+  var saludo = altaSaludo();
+  var tUsuario = "Hola "+primer+", "+saludo+". Te escribo de SETTEPI, del servicio de transporte de personal de Tata (TCS) a Planta Audi. Quedó programada tu parada en el turno "+d.turno+":\n";
+  if(horaEnt) tUsuario += "• Entrada, "+fEnt+": pasamos por ti a tu domicilio ("+d.direccion+") a las "+horaEnt+" h.\n";
+  if(horaSal) tUsuario += "• Salida, "+fSal+": te dejamos en tu domicilio aprox. a las "+horaSal+" h.\n";
+  tUsuario += "¿Me confirmas de enterado, por favor? Gracias.";
+  var tCoord = "Alfredo, "+saludo+". Ya quedó programada una parada nueva en Tata (TCS): "+d.nombre+", "+fEnt+", turno "+d.turno+".";
+  if(horaEnt) tCoord += " Entrada "+horaEnt+" h en su domicilio ("+d.direccion+").";
+  if(horaSal) tCoord += " Salida "+horaSal+" h en su domicilio.";
+  tCoord += " Tel. "+d.tel+". Ya se avisó al cliente en el grupo TCS y al usuario.";
+  var tCliente = "Hola, "+saludo+". Queda programada la parada de "+d.nombre+" en el turno "+d.turno+":\n";
+  if(horaEnt) tCliente += "• Entrada, "+fEnt+": pasamos a su domicilio a las "+horaEnt+" h.\n";
+  if(horaSal) tCliente += "• Salida, "+fSal+": lo dejamos en su domicilio aprox. a las "+horaSal+" h.\n";
+  tCliente += "Queda confirmado. ¡Gracias!";
+  var tOper = "Equipo, aviso: se agrega una parada el "+fEnt+" en el turno "+d.turno+" para "+d.nombre+", domicilio en "+d.direccion+".";
+  if(horaEnt) tOper += " Entrada: recogida "+horaEnt+" h.";
+  if(horaSal) tOper += " Salida: bajada "+horaSal+" h.";
+  tOper += " Ya está cargado en la programación.";
+  return [
+    { tipo:"USUARIO", destino:"521"+d.tel+"@s.whatsapp.net", wa:"52"+d.tel, etiqueta:"Usuario · "+d.nombre+" ("+d.tel+")", texto:tUsuario },
+    { tipo:"COORDINADOR", destino:ALTA_COORD_LLAVE.coord, wa:"5215537178284", etiqueta:"Coordinador · Alfredo Cristóbal Flores", texto:tCoord },
+    { tipo:"CLIENTE_GRUPO", destino:ALTA_COORD_LLAVE.grupoCliente, wa:"", etiqueta:"Grupo del cliente · TCS - SETTEPI Transporte Personal", texto:tCliente },
+    { tipo:"OPERADOR_GRUPO", destino:ALTA_COORD_LLAVE.grupoOperadores, wa:"", etiqueta:"Grupo de operadores · Equipo Tata", texto:tOper }
+  ];
+}
+function altaRenderPreview(){
+  var box = $("altaPreview"), html = "";
+  [altaCalc.ent, altaCalc.sal].forEach(function(c){
+    if(!c) return;
+    html += '<div class="alta-chain"><div class="ac-t">'+c.tipo+' · ruta calculada: '+c.res.totalMin+' min de manejo'+(c.estimado?' (estimado sin OSRM: línea recta)':'')+'</div>';
+    c.res.cadena.forEach(function(s){
+      var cls = s.esNueva ? ' class="ac-new"' : '';
+      var nota = s.esNueva ? ' · NUEVA' : (s.horaOriginal && s.hora!==s.horaOriginal ? ' · <span class="ac-chg">se recorre (antes '+esc(s.horaOriginal)+')</span>' : '');
+      html += '<div class="ac-row"><span'+cls+'>'+s.orden+'. '+esc(s.usuario)+' — '+esc(s.hora)+' h</span>'+nota+'</div>';
+    });
+    if(c.res.ajustePlanta) html += '<div class="ac-row"><span class="ac-chg">La llegada a planta no cabía: toda la cadena se recorrió hacia atrás para NO mover la hora de Planta Audi.</span></div>';
+    html += '</div>';
+  });
+  box.innerHTML = html;
+}
+function altaRenderTextos(){
+  var box = $("altaNotif"), html = '<div class="alta-notif"><div class="ac-t" style="font-weight:700">Avisos generados</div>';
+  altaCalc.textos.forEach(function(t, i){
+    html += '<div class="an-t">'+esc(t.etiqueta)+' → '+esc(t.destino)+'</div>'+
+      '<textarea id="altaTxt'+i+'" spellcheck="false">'+esc(t.texto)+'</textarea>'+
+      '<div class="btnrow"><button class="btn small" type="button" data-alta-copiar="'+i+'">Copiar texto</button>'+
+      (t.wa ? '<a class="btn small" target="_blank" rel="noopener" href="https://wa.me/'+t.wa+'?text='+encodeURIComponent(t.texto)+'">Abrir en WhatsApp</a>' : '')+
+      '</div>';
+  });
+  html += '<p class="sample">Al guardar, estos 4 avisos quedan encolados en la tabla «notificaciones_whatsapp» (estado PENDIENTE) para que el robot los envíe; si la cola aún no está activa en la base, envíalos a mano con estos botones.</p></div>';
+  box.innerHTML = html;
+  box.querySelectorAll("[data-alta-copiar]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var i = parseInt(b.getAttribute("data-alta-copiar"), 10);
+      copiarTexto($("altaTxt"+i).value, $("altaMsg"), "Texto copiado: "+altaCalc.textos[i].etiqueta+".");
+    });
+  });
+}
+$("altaCalcular").addEventListener("click", function(){
+  var datos = altaLeerDatos();
+  if(datos.error){ showMsg($("altaMsg"), datos.error, false); return; }
+  var btn = $("altaCalcular"); btn.disabled = true; btn.textContent = "Calculando…";
+  $("altaPreview").innerHTML = ""; $("altaNotif").innerHTML = ""; altaInvalida();
+  var pEnt = altaCalcularTipo(datos, "ENTRADA");
+  var pSal = datos.regreso ? altaCalcularTipo(datos, "SALIDA") : Promise.resolve(null);
+  Promise.all([pEnt, pSal]).then(function(rs){
+    btn.disabled = false; btn.textContent = "Calcular horario";
+    var ent = rs[0], sal = rs[1];
+    function horaDe(calc, usuario){ if(!calc) return null; var f = calc.res.cadena.filter(function(s){ return s.esNueva; })[0]; return f ? f.hora : null; }
+    altaCalc = { datos:datos, ent:ent, sal:sal, textos: altaTextos(datos, horaDe(ent), horaDe(sal)) };
+    altaRenderPreview(); altaRenderTextos();
+    $("altaGuardar").disabled = false;
+    showMsg($("altaMsg"), "Horario calculado para "+datos.nombre+" ("+fechaLinda(datos.fecha)+", turno "+datos.turno+"). Revisa la ruta y los avisos; si todo está bien, pulsa «Guardar parada y encolar avisos».", true);
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = "Calcular horario";
+    showMsg($("altaMsg"), "No se pudo calcular: "+e.message, false);
+  });
+});
+function altaGuardarTipo(datos, calc){
+  var cadena = calc.res.cadena;
+  var nueva = cadena.filter(function(s){ return s.esNueva; })[0];
+  var cadenaP = supaFetch("programacion", { method:"POST", headers:{ "Prefer":"return=minimal" }, body: JSON.stringify([{
+    fecha:datos.fecha, turno:datos.turno, tipo:calc.tipo, orden:nueva.orden, usuario:datos.nombre,
+    hora_programada:nueva.hora, lat:datos.lat, lng:datos.lng
+  }]) });
+  var updates = cadena.filter(function(s){
+    return !s.esNueva && s.id!=null && (s.orden!==s.ordenOriginal || s.hora!==s.horaOriginal);
+  });
+  return updates.reduce(function(p, s){
+    return p.then(function(){
+      return supaFetch("programacion?id=eq."+s.id, { method:"PATCH", headers:{ "Prefer":"return=minimal" },
+        body: JSON.stringify({ orden:s.orden, hora_programada:s.hora }) });
+    });
+  }, cadenaP);
+}
+$("altaGuardar").addEventListener("click", function(){
+  if(!altaCalc){ showMsg($("altaMsg"), "Primero calcula el horario: el formulario cambió desde el último cálculo.", false); return; }
+  /* Los textos que se encolan son los que están en pantalla (pueden traer un ajuste manual del monitor). */
+  altaCalc.textos.forEach(function(t, i){ var ta = $("altaTxt"+i); if(ta) t.texto = ta.value; });
+  var datos = altaCalc.datos, btn = $("altaGuardar");
+  btn.disabled = true; btn.textContent = "Guardando…";
+  var pasos = [ altaGuardarTipo(datos, altaCalc.ent) ];
+  if(altaCalc.sal) pasos.push(altaGuardarTipo(datos, altaCalc.sal));
+  pasos.reduce(function(p, f){ return p.then(function(){ return f; }); }, Promise.resolve()).then(function(){
+    var ref = datos.fecha+" · "+datos.turno+" · "+datos.nombre;
+    var filas = altaCalc.textos.map(function(t){
+      return { destino_tipo:t.tipo, destino:t.destino, texto:t.texto, estado:"PENDIENTE", referencia:ref };
+    });
+    return supaFetch("notificaciones_whatsapp", { method:"POST", headers:{ "Prefer":"return=minimal" }, body: JSON.stringify(filas) })
+      .then(function(){ return true; })
+      .catch(function(){ return false; }); /* la tabla puede no existir aún: la parada ya quedó guardada */
+  }).then(function(encolado){
+    btn.textContent = "Guardar parada y encolar avisos";
+    if(datos.fecha===state.fecha) loadDay();
+    if(encolado)
+      showMsg($("altaMsg"), "Listo: la parada de "+datos.nombre+" quedó guardada en la programación ("+fechaLinda(datos.fecha)+", turno "+datos.turno+") y los 4 avisos quedaron encolados para el robot.", true);
+    else
+      showMsg($("altaMsg"), "La parada quedó guardada en la programación, pero la cola de avisos aún no existe en la base (falta aplicar notificaciones_whatsapp.sql): envía los 4 avisos a mano con los botones de arriba.", false);
+    altaCalc.guardado = true;
+  }).catch(function(e){
+    btn.disabled = false; btn.textContent = "Guardar parada y encolar avisos";
+    showMsg($("altaMsg"), "La base no aceptó el guardado: "+e.message+". Revisa permisos de la tabla programacion e inténtalo de nuevo.", false);
+  });
+});
+
 </script>
 </body>
 </html>
